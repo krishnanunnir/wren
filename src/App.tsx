@@ -1,0 +1,733 @@
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import type { ReactNode } from 'react';
+import type {
+  AlgorithmProfile,
+  CreatePostRequest,
+  FeedTab,
+  Id,
+  Notification,
+  Post,
+  PostCounts,
+  SignalEvent,
+  SSEEvent,
+  TrendItem,
+  User,
+  ViewerState,
+} from '../shared/types';
+import { TOPIC_MAP } from '../shared/topics';
+import { api } from './lib/api';
+import { Composer } from './components/Composer';
+import { LeftNav } from './components/LeftNav';
+import { Modal } from './components/Modal';
+import { RightRail } from './components/RightRail';
+import { ShortcutsModal } from './components/ShortcutsModal';
+import { ToastStack } from './components/Toast';
+import type { ToastItem } from './components/Toast';
+import { BellIcon, BookmarkIcon, HomeIcon, SearchIcon, UserIcon } from './components/Icons';
+import { useKeyboardShortcuts } from './hooks/useKeyboardShortcuts';
+import { BookmarksView } from './views/BookmarksView';
+import { ExploreView } from './views/ExploreView';
+import { HomeView } from './views/HomeView';
+import type { PostActions, PostOverride } from './views/HomeView';
+import { NotificationsView } from './views/NotificationsView';
+import { ProfileView } from './views/ProfileView';
+import { SearchView } from './views/SearchView';
+import { ThreadView } from './views/ThreadView';
+
+type Route =
+  | { name: 'home'; tab: FeedTab }
+  | { name: 'explore'; topic: string | null }
+  | { name: 'notifications' }
+  | { name: 'bookmarks' }
+  | { name: 'search'; query: string }
+  | { name: 'thread'; postId: Id }
+  | { name: 'profile'; handle: string }
+  | { name: 'notFound'; path: string };
+
+interface ToastAction {
+  label: string;
+  onClick: () => void;
+}
+
+interface ComposerState {
+  open: boolean;
+  replyTo: Post | null;
+  quote: Post | null;
+}
+
+function parseTab(search: string): FeedTab {
+  return new URLSearchParams(search).get('tab') === 'following' ? 'following' : 'for_you';
+}
+
+function parseRoute(): Route {
+  const path = window.location.pathname.replace(/\/+$/, '') || '/';
+  const params = new URLSearchParams(window.location.search);
+  if (path === '/' || path === '/home') return { name: 'home', tab: parseTab(window.location.search) };
+  if (path === '/explore') return { name: 'explore', topic: params.get('topic') };
+  if (path === '/notifications') return { name: 'notifications' };
+  if (path === '/bookmarks') return { name: 'bookmarks' };
+  if (path === '/algorithm' || path === '/lab') return { name: 'home', tab: 'for_you' };
+  if (path === '/search') return { name: 'search', query: params.get('q') ?? '' };
+  const thread = /^\/post\/(\d+)$/.exec(path);
+  if (thread) return { name: 'thread', postId: Number(thread[1]) };
+  const profile = /^\/u\/([^/]+)$/.exec(path);
+  if (profile) return { name: 'profile', handle: decodeURIComponent(profile[1]) };
+  return { name: 'notFound', path };
+}
+
+function withOverride(
+  prev: Map<Id, PostOverride>,
+  postId: Id,
+  patch: PostOverride,
+): Map<Id, PostOverride> {
+  const next = new Map(prev);
+  next.set(postId, { ...prev.get(postId), ...patch });
+  return next;
+}
+
+function topicName(post: Post): string {
+  const slug = post.topics[0];
+  if (!slug) return 'this topic';
+  return TOPIC_MAP.get(slug)?.label ?? slug;
+}
+
+export default function App() {
+  const [route, setRoute] = useState<Route>(parseRoute);
+  const [currentUser, setCurrentUser] = useState<User | null>(null);
+  const [profile, setProfile] = useState<AlgorithmProfile | null>(null);
+  const [trends, setTrends] = useState<TrendItem[]>([]);
+  const [whoToFollow, setWhoToFollow] = useState<User[]>([]);
+  const [unreadCount, setUnreadCount] = useState(0);
+  const [simEnabled, setSimEnabled] = useState(true);
+  const [bootError, setBootError] = useState<string | null>(null);
+  const [overrides, setOverrides] = useState<Map<Id, PostOverride>>(() => new Map());
+  const [toasts, setToasts] = useState<ToastItem[]>([]);
+  const [composer, setComposer] = useState<ComposerState>({ open: false, replyTo: null, quote: null });
+  const [shortcutsOpen, setShortcutsOpen] = useState(false);
+  const [liveNotifications, setLiveNotifications] = useState<Notification[]>([]);
+  const [pendingCounts, setPendingCounts] = useState<Record<FeedTab, number>>({
+    for_you: 0,
+    following: 0,
+  });
+
+  const pendingRef = useRef<Record<FeedTab, Post[]>>({ for_you: [], following: [] });
+  const tabRef = useRef<FeedTab>('for_you');
+  const noticeRef = useRef<Notification[]>([]);
+  const postCache = useRef(new Map<Id, Post>());
+
+  const activeTab: FeedTab = route.name === 'home' ? route.tab : 'for_you';
+  tabRef.current = activeTab;
+
+  const pushToast = useCallback((message: string, action?: ToastAction) => {
+    const id = Math.random().toString(36).slice(2);
+    setToasts((prev) => [
+      ...prev.slice(-2),
+      { id, message, actionLabel: action?.label, onAction: action?.onClick },
+    ]);
+    window.setTimeout(() => {
+      setToasts((prev) => prev.filter((toast) => toast.id !== id));
+    }, 6000);
+  }, []);
+
+  const dismissToast = useCallback((id: string) => {
+    setToasts((prev) => prev.filter((toast) => toast.id !== id));
+  }, []);
+
+  const navigate = useCallback((path: string, options?: { replace?: boolean }) => {
+    const target = path.startsWith('/') ? path : `/${path}`;
+    const current = `${window.location.pathname}${window.location.search}`;
+    if (current === target) return;
+    const samePage = window.location.pathname === target.split('?')[0];
+    if (options?.replace) window.history.replaceState({}, '', target);
+    else window.history.pushState({}, '', target);
+    setRoute(parseRoute());
+    if (!samePage && !options?.replace) window.scrollTo({ top: 0 });
+  }, []);
+
+  const goBack = useCallback(() => {
+    if (window.history.length > 1) window.history.back();
+    else navigate('/home');
+  }, [navigate]);
+
+  useEffect(() => {
+    const onPop = () => setRoute(parseRoute());
+    window.addEventListener('popstate', onPop);
+    return () => window.removeEventListener('popstate', onPop);
+  }, []);
+
+  // ---------- boot ----------
+  const boot = useCallback(async () => {
+    setBootError(null);
+    try {
+      const [me, explore, suggestions, algorithm] = await Promise.all([
+        api.getMe(),
+        api.getExplore(),
+        api.getWhoToFollow(),
+        api.getAlgorithmProfile(),
+      ]);
+      setCurrentUser(me);
+      setTrends(explore.trends);
+      setWhoToFollow(suggestions.users);
+      setProfile(algorithm);
+      setSimEnabled(algorithm.settings.simEnabled);
+    } catch {
+      setBootError('Wren could not reach its API.');
+      return;
+    }
+    try {
+      const notifications = await api.getNotifications();
+      setUnreadCount(notifications.unreadCount);
+    } catch {
+      setUnreadCount(0);
+    }
+  }, []);
+
+  useEffect(() => {
+    void boot();
+  }, [boot]);
+
+  const takePending = useCallback((): Post[] => {
+    const tab = tabRef.current;
+    const buffered = pendingRef.current[tab];
+    if (!buffered.length) return [];
+    pendingRef.current[tab] = [];
+    setPendingCounts((prev) => ({ ...prev, [tab]: 0 }));
+    return buffered;
+  }, []);
+
+  // ---------- SSE ----------
+  useEffect(() => {
+    if (!currentUser) return;
+    const handleEvent = (event: SSEEvent): void => {
+      switch (event.type) {
+        case 'hello':
+          setSimEnabled(event.simEnabled);
+          break;
+        case 'post:new': {
+          const tab = event.tab;
+          const list = pendingRef.current[tab];
+          if (list.some((post) => post.id === event.post.id)) break;
+          const next = [event.post, ...list].slice(0, 100);
+          pendingRef.current[tab] = next;
+          setPendingCounts((prev) => ({ ...prev, [tab]: next.length }));
+          break;
+        }
+        case 'engagement':
+          setOverrides((prev) => withOverride(prev, event.postId, { counts: event.counts }));
+          break;
+        case 'notification':
+          noticeRef.current = [event.notification, ...noticeRef.current].slice(0, 20);
+          setLiveNotifications(noticeRef.current);
+          if (!event.notification.read) setUnreadCount((count) => count + 1);
+          break;
+        case 'profile':
+          setProfile(event.profile);
+          setSimEnabled(event.profile.settings.simEnabled);
+          break;
+        case 'sim':
+          setSimEnabled(event.enabled);
+          break;
+        default:
+          break;
+      }
+    };
+    return api.connectSSE(handleEvent);
+  }, [currentUser]);
+
+  // ---------- composer ----------
+  const openComposer = useCallback((options?: { replyTo?: Post | null; quote?: Post | null }) => {
+    setComposer({ open: true, replyTo: options?.replyTo ?? null, quote: options?.quote ?? null });
+  }, []);
+
+  const closeComposer = useCallback(() => {
+    setComposer({ open: false, replyTo: null, quote: null });
+  }, []);
+
+  const createPost = useCallback(async (request: CreatePostRequest): Promise<Post[]> => {
+    const response = await api.createPost(request);
+    return response.posts;
+  }, []);
+
+  // ---------- engagement ----------
+  const toggleEngagement = useCallback(
+    (post: Post, kind: 'like' | 'repost' | 'bookmark') => {
+      const viewerKey = kind === 'like' ? 'liked' : kind === 'repost' ? 'reposted' : 'bookmarked';
+      const countKey = kind === 'like' ? 'likes' : kind === 'repost' ? 'reposts' : 'bookmarks';
+      const on = !post.viewer[viewerKey];
+      const nextViewer: ViewerState = { ...post.viewer, [viewerKey]: on };
+      const nextCounts: PostCounts = {
+        ...post.counts,
+        [countKey]: Math.max(0, post.counts[countKey] + (on ? 1 : -1)),
+      };
+
+      setOverrides((prev) => withOverride(prev, post.id, { counts: nextCounts, viewer: nextViewer }));
+      api.queueSignal({
+        type:
+          kind === 'like'
+            ? on
+              ? 'like'
+              : 'unlike'
+            : kind === 'repost'
+              ? on
+                ? 'repost'
+                : 'unrepost'
+              : on
+                ? 'bookmark'
+                : 'unbookmark',
+        postId: post.id,
+        authorId: post.author.id,
+        topics: post.topics,
+      });
+
+      const request =
+        kind === 'like'
+          ? api.toggleLike(post.id, on)
+          : kind === 'repost'
+            ? api.toggleRepost(post.id, on)
+            : api.toggleBookmark(post.id, on);
+
+      void request
+        .then((result) => {
+          setOverrides((prev) =>
+            withOverride(prev, post.id, { counts: result.counts, viewer: result.viewer }),
+          );
+        })
+        .catch(() => {
+          setOverrides((prev) =>
+            withOverride(prev, post.id, { counts: post.counts, viewer: post.viewer }),
+          );
+          pushToast('That action did not stick. Try again.');
+        });
+    },
+    [pushToast],
+  );
+
+  const vote = useCallback(
+    (post: Post, optionId: Id) => {
+      const poll = post.poll;
+      if (!poll || poll.ended) return;
+      const previousChoice = poll.myOptionId;
+      if (previousChoice === optionId) return;
+
+      const options = poll.options.map((option) => {
+        let votes = option.votesCount;
+        if (option.id === optionId) votes += 1;
+        if (option.id === previousChoice) votes = Math.max(0, votes - 1);
+        return { ...option, votesCount: votes };
+      });
+      const totalVotes = options.reduce((sum, option) => sum + option.votesCount, 0) || 1;
+      const optimistic = {
+        ...poll,
+        myOptionId: optionId,
+        totalVotes,
+        options: options.map((option) => ({
+          ...option,
+          percentage: Math.round((option.votesCount / totalVotes) * 100),
+        })),
+      };
+
+      setOverrides((prev) => withOverride(prev, post.id, { poll: optimistic }));
+      api.queueSignal({ type: 'vote', postId: post.id, topics: post.topics });
+
+      void api
+        .votePoll(post.id, optionId)
+        .then((result) => {
+          setOverrides((prev) => withOverride(prev, post.id, { poll: result.poll }));
+        })
+        .catch(() => {
+          setOverrides((prev) => withOverride(prev, post.id, { poll }));
+          pushToast('Your vote did not register.');
+        });
+    },
+    [pushToast],
+  );
+
+  const sendSignal = useCallback(
+    async (signal: SignalEvent, message?: string) => {
+      try {
+        const response = await api.sendSignals([signal]);
+        if (response?.profile) setProfile(response.profile);
+      } catch {
+        // Signals are best effort; the UI must not fail because of them.
+      }
+      if (message) pushToast(message);
+    },
+    [pushToast],
+  );
+
+  const follow = useCallback(
+    async (handle: string) => {
+      try {
+        const result = await api.toggleFollow(handle);
+        setWhoToFollow((prev) =>
+          prev.map((user) => (user.handle === result.user.handle ? result.user : user)),
+        );
+        pushToast(result.viewer.isFollowing ? `Following @${handle}.` : `Unfollowed @${handle}.`);
+      } catch {
+        pushToast('Could not update that follow.');
+      }
+    },
+    [pushToast],
+  );
+
+  const toggleSim = useCallback(async () => {
+    const next = !simEnabled;
+    setSimEnabled(next);
+    try {
+      const updated = await api.updateAlgorithmSettings({ simEnabled: next });
+      setProfile(updated);
+      setSimEnabled(updated.settings.simEnabled);
+    } catch {
+      setSimEnabled(!next);
+      pushToast('Could not change the simulation state.');
+    }
+  }, [pushToast, simEnabled]);
+
+  const track = useCallback((post: Post) => {
+    postCache.current.set(post.id, post);
+  }, []);
+
+  const actions: PostActions = useMemo(
+    () => ({
+      open: (id) => navigate(`/post/${id}`),
+      author: (handle) => navigate(`/u/${handle}`),
+      reply: (post) => openComposer({ replyTo: post }),
+      quote: (post) => openComposer({ quote: post }),
+      like: (post) => toggleEngagement(post, 'like'),
+      repost: (post) => toggleEngagement(post, 'repost'),
+      bookmark: (post) => toggleEngagement(post, 'bookmark'),
+      vote,
+      remove: (post) => {
+        setOverrides((prev) => withOverride(prev, post.id, { deleted: true }));
+        void api
+          .deletePost(post.id)
+          .then(() => pushToast('Post deleted.'))
+          .catch(() => {
+            setOverrides((prev) => withOverride(prev, post.id, { deleted: false }));
+            pushToast('Could not delete that post.');
+          });
+      },
+      notInterested: (post) => {
+        void sendSignal(
+          { type: 'not_interested', postId: post.id, authorId: post.author.id, topics: post.topics },
+          `You will see less ${topicName(post)}.`,
+        );
+      },
+      more: (post) => {
+        void sendSignal(
+          {
+            type: 'show_more_like_this',
+            postId: post.id,
+            authorId: post.author.id,
+            topics: post.topics,
+          },
+          `More ${topicName(post)} in your feed.`,
+        );
+      },
+      muteTopic: (post) => {
+        void sendSignal(
+          { type: 'mute_topic', postId: post.id, topics: post.topics },
+          `Muted ${topicName(post)}. Unmute it in Algorithm Studio.`,
+        );
+      },
+      follow: (handle) => void follow(handle),
+      hashtag: (tag) => navigate(`/search?q=${encodeURIComponent(`#${tag}`)}`),
+      openLab: () => navigate('/home'),
+      track,
+    }),
+    [follow, navigate, openComposer, pushToast, sendSignal, toggleEngagement, track, vote],
+  );
+
+  // ---------- keyboard ----------
+  const focusAdjacentPost = useCallback((direction: 1 | -1) => {
+    const nodes = Array.from(document.querySelectorAll<HTMLElement>('[data-post-id]'));
+    if (!nodes.length) return;
+    const headerOffset = 64;
+    if (direction === 1) {
+      const next = nodes.find((node) => node.getBoundingClientRect().top > headerOffset);
+      next?.scrollIntoView({ block: 'start', behavior: 'smooth' });
+      return;
+    }
+    const above = nodes.filter((node) => node.getBoundingClientRect().top < headerOffset - 8);
+    above[above.length - 1]?.scrollIntoView({ block: 'start', behavior: 'smooth' });
+  }, []);
+
+  const focusedPost = useCallback((): Post | null => {
+    const nodes = Array.from(document.querySelectorAll<HTMLElement>('[data-post-id]'));
+    if (!nodes.length) return null;
+    const node = nodes.find((entry) => entry.getBoundingClientRect().bottom > 88) ?? nodes[0];
+    const id = Number(node.getAttribute('data-post-id'));
+    if (!Number.isFinite(id)) return null;
+    return postCache.current.get(id) ?? null;
+  }, []);
+
+  const shortcuts = {
+    onNext: () => focusAdjacentPost(1),
+    onPrev: () => focusAdjacentPost(-1),
+    onLike: () => {
+      const post = focusedPost();
+      if (post) actions.like(post);
+    },
+    onRepost: () => {
+      const post = focusedPost();
+      if (post) actions.repost(post);
+    },
+    onReply: () => {
+      const post = focusedPost();
+      if (post) actions.reply(post);
+    },
+    onBookmark: () => {
+      const post = focusedPost();
+      if (post) actions.bookmark(post);
+    },
+    onCompose: () => openComposer(),
+    onSearch: () => navigate('/search'),
+    onHelp: () => setShortcutsOpen(true),
+    onEscape: () => {
+      setShortcutsOpen(false);
+      closeComposer();
+    },
+    onGoHome: () => navigate('/home'),
+    onGoExplore: () => navigate('/explore'),
+    onGoNotifications: () => navigate('/notifications'),
+    onGoBookmarks: () => navigate('/bookmarks'),
+    disabled: composer.open || shortcutsOpen,
+  };
+  useKeyboardShortcuts(shortcuts);
+
+  const submitFromModal = useCallback(
+    async (request: CreatePostRequest) => {
+      const payload: CreatePostRequest = { ...request };
+      if (composer.replyTo) payload.replyToId = composer.replyTo.id;
+      if (composer.quote) payload.quotePostId = composer.quote.id;
+      await createPost(payload);
+      closeComposer();
+      pushToast(composer.replyTo ? 'Your reply is live.' : 'Your post is live.');
+    },
+    [closeComposer, composer.quote, composer.replyTo, createPost, pushToast],
+  );
+
+  const changeTab = useCallback(
+    (tab: FeedTab) => {
+      const base = window.location.pathname === '/home' ? '/home' : '/';
+      navigate(tab === 'following' ? `${base}?tab=following` : base);
+    },
+    [navigate],
+  );
+
+  // ---------- render ----------
+  if (bootError) {
+    return (
+      <div className="flex min-h-dvh items-center justify-center bg-white px-6">
+        <div className="max-w-[380px] text-center">
+          <p className="font-display text-[20px] font-bold text-[var(--color-ink)]">
+            Wren is not responding
+          </p>
+          <p className="mt-1 text-[14px] leading-5 text-[var(--color-ink-secondary)]">{bootError}</p>
+          <button
+            type="button"
+            onClick={() => void boot()}
+            className="mt-4 rounded-full bg-[var(--color-brand-solid)] px-4 py-2 text-[14px] font-semibold text-white hover:bg-[var(--color-brand-solid-hover)]"
+          >
+            Try again
+          </button>
+        </div>
+      </div>
+    );
+  }
+
+  if (!currentUser) {
+    return (
+      <div className="flex min-h-dvh items-center justify-center bg-white">
+        <div className="flex items-center gap-3 text-[14px] text-[var(--color-ink-secondary)]">
+          <span className="h-2 w-2 animate-pulse rounded-full bg-[var(--color-brand)]" aria-hidden="true" />
+          Loading Wren…
+        </div>
+      </div>
+    );
+  }
+
+  let content: ReactNode;
+  switch (route.name) {
+    case 'home':
+      content = (
+        <HomeView
+          key={route.tab}
+          currentUser={currentUser}
+          tab={route.tab}
+          onTabChange={changeTab}
+          pendingCount={pendingCounts[route.tab]}
+          takePending={takePending}
+          overrides={overrides}
+          actions={actions}
+          onNavigate={navigate}
+          onToast={pushToast}
+          onCreatePost={createPost}
+        />
+      );
+      break;
+    case 'explore':
+      content = (
+        <ExploreView
+          key={route.topic ?? 'all'}
+          currentUser={currentUser}
+          initialTopic={route.topic}
+          overrides={overrides}
+          actions={actions}
+          onNavigate={navigate}
+          onToast={pushToast}
+        />
+      );
+      break;
+    case 'thread':
+      content = (
+        <ThreadView
+          key={route.postId}
+          currentUser={currentUser}
+          postId={route.postId}
+          overrides={overrides}
+          actions={actions}
+          onNavigate={navigate}
+          onBack={goBack}
+          onToast={pushToast}
+          onCreatePost={createPost}
+        />
+      );
+      break;
+    case 'notifications':
+      content = (
+        <NotificationsView
+          currentUser={currentUser}
+          liveNotifications={liveNotifications}
+          onOpenPost={(id) => navigate(`/post/${id}`)}
+          onOpenAuthor={(handle) => navigate(`/u/${handle}`)}
+          onUnreadChange={setUnreadCount}
+          onNavigate={navigate}
+        />
+      );
+      break;
+    case 'bookmarks':
+      content = (
+        <BookmarksView
+          currentUser={currentUser}
+          overrides={overrides}
+          actions={actions}
+          onNavigate={navigate}
+          onToast={pushToast}
+        />
+      );
+      break;
+    case 'profile':
+      content = (
+        <ProfileView
+          key={route.handle}
+          handle={route.handle}
+          currentUser={currentUser}
+          overrides={overrides}
+          actions={actions}
+          onNavigate={navigate}
+          onBack={goBack}
+          onToast={pushToast}
+          onUserChange={setCurrentUser}
+        />
+      );
+      break;
+    case 'search':
+      content = (
+        <SearchView
+          currentUser={currentUser}
+          query={route.query}
+          onQueryChange={(query) =>
+            navigate(query ? `/search?q=${encodeURIComponent(query)}` : '/search', { replace: true })
+          }
+          overrides={overrides}
+          actions={actions}
+          onNavigate={navigate}
+          onBack={goBack}
+          onToast={pushToast}
+        />
+      );
+      break;
+    default:
+      content = (
+        <div className="px-6 py-16 text-center">
+          <p className="font-display text-[20px] font-bold text-[var(--color-ink)]">
+            This page does not exist
+          </p>
+          <p className="mt-1 text-[14px] text-[var(--color-ink-secondary)]">{route.path}</p>
+          <button
+            type="button"
+            onClick={() => navigate('/home')}
+            className="mt-4 rounded-full bg-[var(--color-brand-solid)] px-4 py-2 text-[14px] font-semibold text-white hover:bg-[var(--color-brand-solid-hover)]"
+          >
+            Back to Home
+          </button>
+        </div>
+      );
+  }
+
+  const composerExtras = {
+    autoFocus: true,
+    mode: 'modal' as const,
+    onCancel: closeComposer,
+    ...(composer.quote ? { quotePost: composer.quote } : {}),
+  };
+
+  return (
+    <div className="min-h-dvh bg-white">
+      <div className="mx-auto flex w-full max-w-[1297px] justify-center sm:px-4">
+        <LeftNav
+          currentUser={currentUser}
+          activePath={window.location.pathname}
+          unreadCount={unreadCount}
+          onNavigate={navigate}
+          onOpenCompose={() => openComposer()}
+          onOpenShortcuts={() => setShortcutsOpen(true)}
+        />
+
+        <main className="min-h-dvh w-full min-w-0 max-w-[600px] bg-white pb-16 md:border-x md:border-[var(--color-hairline)] md:pb-0">
+          {content}
+        </main>
+
+        <RightRail
+          trends={trends}
+          whoToFollow={whoToFollow}
+          profile={profile}
+          simEnabled={simEnabled}
+          initialSearchQuery={route.name === 'search' ? route.query : ''}
+          onSearch={(query) => navigate(`/search?q=${encodeURIComponent(query)}`)}
+          onNavigateTopic={(topic) => navigate(`/explore?topic=${encodeURIComponent(topic)}`)}
+          onNavigateProfile={(handle) => navigate(`/u/${handle}`)}
+          onToggleFollow={(user) => void follow(user.handle)}
+          onOpenLab={() => navigate('/algorithm')}
+          onToggleSim={() => void toggleSim()}
+        />
+      </div>
+
+      <Modal
+        open={composer.open}
+        onClose={closeComposer}
+        title={composer.replyTo ? 'Reply' : composer.quote ? 'Quote post' : 'New post'}
+      >
+        <Composer
+          currentUser={currentUser}
+          replyTo={composer.replyTo}
+          onSubmit={submitFromModal}
+          {...composerExtras}
+        />
+      </Modal>
+
+      <ShortcutsModal open={shortcutsOpen} onClose={() => setShortcutsOpen(false)} />
+
+      <ToastStack toasts={toasts} onDismiss={dismissToast} />
+
+      <div className="sr-only" aria-live="polite" aria-atomic="true">
+        {pendingCounts[activeTab] > 0
+          ? `${pendingCounts[activeTab]} new posts available`
+          : simEnabled
+            ? 'Live network connected'
+            : 'Live network paused'}
+      </div>
+    </div>
+  );
+}
