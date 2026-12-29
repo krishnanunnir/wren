@@ -423,6 +423,38 @@ function upsertGoogleUser(db: DatabaseSync, info: GoogleUserInfo): number {
   }
 }
 
+function decodeGoogleIdToken(idToken: string, expectedClientId: string): GoogleUserInfo | null {
+  const parts = idToken.split('.');
+  if (parts.length !== 3) return null;
+  try {
+    const claims = JSON.parse(Buffer.from(parts[1], 'base64url').toString('utf8')) as {
+      iss?: string;
+      aud?: string;
+      sub?: string;
+      email?: string;
+      email_verified?: boolean;
+      name?: string;
+      given_name?: string;
+      picture?: string;
+    };
+    const validIss =
+      claims.iss === 'https://accounts.google.com' || claims.iss === 'accounts.google.com';
+    if (!validIss || claims.aud !== expectedClientId || typeof claims.sub !== 'string' || !claims.sub) {
+      return null;
+    }
+    return {
+      sub: claims.sub,
+      email: claims.email,
+      email_verified: claims.email_verified,
+      name: claims.name,
+      given_name: claims.given_name,
+      picture: claims.picture,
+    };
+  } catch {
+    return null;
+  }
+}
+
 export async function finishGoogleOAuth(
   c: Context,
   db: DatabaseSync,
@@ -458,19 +490,27 @@ export async function finishGoogleOAuth(
     return { ok: false, reason: 'token_exchange_failed' };
   }
 
-  const tokenBody = (await tokenRes.json()) as { access_token?: string };
-  if (!tokenBody.access_token) {
-    return { ok: false, reason: 'missing_access_token' };
+  const tokenBody = (await tokenRes.json()) as { access_token?: string; id_token?: string };
+
+  // Decode the ID token directly returned over TLS by Google's token endpoint
+  // (OIDC Core §3.1.3.7) to save a full sequential round-trip to /userinfo.
+  let info: GoogleUserInfo | null = tokenBody.id_token
+    ? decodeGoogleIdToken(tokenBody.id_token, config.clientId)
+    : null;
+
+  if (!info) {
+    if (!tokenBody.access_token) {
+      return { ok: false, reason: 'missing_access_token' };
+    }
+    const infoRes = await fetch(GOOGLE_USERINFO_URL, {
+      headers: { Authorization: `Bearer ${tokenBody.access_token}` },
+    });
+    if (!infoRes.ok) {
+      return { ok: false, reason: 'userinfo_failed' };
+    }
+    info = (await infoRes.json()) as GoogleUserInfo;
   }
 
-  const infoRes = await fetch(GOOGLE_USERINFO_URL, {
-    headers: { Authorization: `Bearer ${tokenBody.access_token}` },
-  });
-  if (!infoRes.ok) {
-    return { ok: false, reason: 'userinfo_failed' };
-  }
-
-  const info = (await infoRes.json()) as GoogleUserInfo;
   if (!info || typeof info.sub !== 'string' || info.sub.length === 0) {
     return { ok: false, reason: 'invalid_userinfo' };
   }

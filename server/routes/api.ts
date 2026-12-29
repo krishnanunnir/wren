@@ -104,7 +104,15 @@ export function invalidateExploreCache(): void {
  * hidden behind a repost eyebrow, and bulky `repostedBy` fields) to cut wire JSON ~50%.
  */
 function slimPostForWire(post: Post, includeDebug = false): Post {
-  const next: Post = { ...post };
+  const next: Post = {
+    ...post,
+    author: {
+      ...post.author,
+      location: '',
+      website: '',
+      personaTopics: [],
+    },
+  };
   if (!includeDebug) {
     delete next.whyShown;
     delete next.score;
@@ -319,7 +327,7 @@ api.get('/auth/session', (c) => {
 export function buildBootstrapPayload(
   c: Context,
   db: ReturnType<typeof getDb>,
-  opts?: { tab?: FeedTab; includeFeed?: boolean },
+  opts?: { tab?: FeedTab; includeFeed?: boolean; feedLimit?: number },
 ) {
   const sessionUserId = getSessionUserId(c, db);
   const viewerId = sessionUserId ?? (!isAuthRequired() ? getCurrentUserId(db) || null : null);
@@ -342,8 +350,9 @@ export function buildBootstrapPayload(
   }
 
   const includeFeed = opts?.includeFeed ?? true;
+  const limit = opts?.feedLimit ?? 20;
   const rawFeed: FeedResponse | null = includeFeed
-    ? getForYouFeed(db, viewerId, { limit: 20, cursor: null, topic: null })
+    ? getForYouFeed(db, viewerId, { limit, cursor: null, topic: null })
     : null;
   const feed = rawFeed ? slimFeedResponse(rawFeed) : null;
   const explore: ExploreResponse = getCachedExplore(db, viewerId);

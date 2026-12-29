@@ -1,3 +1,4 @@
+/// <reference types="vite/client" />
 import './styles/index.css';
 import { StrictMode } from 'react';
 import { createRoot } from 'react-dom/client';
@@ -14,3 +15,13 @@ createRoot(container).render(
     <App />
   </StrictMode>,
 );
+
+if (import.meta.env.PROD && 'serviceWorker' in navigator) {
+  window.addEventListener(
+    'load',
+    () => {
+      void navigator.serviceWorker.register('/sw.js').catch(() => undefined);
+    },
+    { once: true },
+  );
+}

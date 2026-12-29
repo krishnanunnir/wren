@@ -334,6 +334,7 @@ export function Avatar({
         alt={name ? `${name} avatar` : `${seedValue} avatar`}
         width={size}
         height={size}
+        decoding="async"
         referrerPolicy="no-referrer"
         onError={() => setImgFailed(true)}
         className={className}

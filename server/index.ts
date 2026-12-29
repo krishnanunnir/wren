@@ -16,6 +16,7 @@ import { isGoogleEnabled } from './auth/google.ts';
 import { seedDatabase } from './seed/run-seed.ts';
 import { isSimEnabled, startSimulator } from './engine/simulator.ts';
 import { api, buildBootstrapPayload } from './routes/api.ts';
+import { renderAppShellHtml, renderSignInHtml } from './ssr.ts';
 
 try {
   module.enableCompileCache?.();
@@ -56,11 +57,15 @@ const COMPRESSIBLE_CT = /^(text\/|application\/json|application\/javascript|imag
 // Pre-load & pre-compress all content-hashed Vite assets into RAM at startup:
 // Brotli q=11 (-8% smaller wire size) + Zstd q=11 + Gzip q=6, zero disk I/O at runtime.
 const assetCache = new Map<string, CachedAsset>();
-const preloadLinks: string[] = [];
 const earlyLinkHeaders: string[] = [];
+const coreJsAssets: string[] = [];
+let inlinedIndexCss = '';
+let indexCssAssetPath = '';
+let buildVersion = 'dev';
 
 if (hasDist && existsSync(assetsDir)) {
-  for (const name of readdirSync(assetsDir)) {
+  const hashParts: string[] = [];
+  for (const name of readdirSync(assetsDir).sort()) {
     const ext = path.extname(name).toLowerCase();
     const contentType = MIME_BY_EXT[ext];
     if (!contentType) continue;
@@ -79,125 +84,146 @@ if (hasDist && existsSync(assetsDir)) {
     const gz = compressible ? gzipSync(raw, { level: 6 }) : null;
     assetCache.set(`/assets/${name}`, { raw, zstd, br, gz, contentType });
 
-    // Preload critical Latin variable fonts immediately on HTML parse + HTTP Link header.
-    if (
-      ext === '.woff2' &&
-      (name.startsWith('source-sans-3-latin-wght') || name.startsWith('schibsted-grotesk-latin-wght'))
-    ) {
-      preloadLinks.push(
-        `<link rel="preload" href="/assets/${name}" as="font" type="font/woff2" crossorigin />`,
-      );
-      earlyLinkHeaders.push(`</assets/${name}>; rel=preload; as=font; type="font/woff2"; crossorigin`);
-    } else if (ext === '.css' && name.startsWith('index-')) {
-      earlyLinkHeaders.push(`</assets/${name}>; rel=preload; as=style`);
+    // Inline the main stylesheet (~11 KB Brotli) into HTML so logged-in pages have
+    // zero render-blocking CSS round-trips, and only modulepreload core JS bundles
+    // (avoiding font preloads that compete with React/app hydration bandwidth).
+    if (ext === '.css' && name.startsWith('index-')) {
+      inlinedIndexCss = raw.toString('utf8');
+      indexCssAssetPath = `/assets/${name}`;
+      hashParts.push(name);
     } else if (ext === '.js' && (name.startsWith('index-') || name.startsWith('vendor-react-'))) {
+      coreJsAssets.push(`/assets/${name}`);
       earlyLinkHeaders.push(`</assets/${name}>; rel=modulepreload`);
+      hashParts.push(name);
     }
+  }
+  if (hashParts.length > 0) {
+    buildVersion = hashParts.join('-').replace(/[^a-zA-Z0-9._-]/g, '').slice(0, 64);
   }
 }
 
-const indexHtmlBase = preloadLinks.length
-  ? rawIndexHtml.replace('<title>', `${preloadLinks.join('\n    ')}\n    <title>`)
-  : rawIndexHtml;
-const linkHeaderValue = earlyLinkHeaders.join(', ');
-
-const prefetchLinksHtml = (() => {
-  const tags: string[] = [];
-  for (const assetPath of assetCache.keys()) {
-    if (
-      assetPath.startsWith('/assets/index-') ||
-      assetPath.startsWith('/assets/vendor-react-') ||
-      assetPath.startsWith('/assets/schibsted-grotesk-latin-wght') ||
-      assetPath.startsWith('/assets/source-sans-3-latin-wght')
-    ) {
-      tags.push(`<link rel="prefetch" href="${assetPath}" crossorigin />`);
-    }
-  }
-  return tags.join('\n  ');
+const indexHtmlBase = (() => {
+  if (!rawIndexHtml) return '';
+  if (!inlinedIndexCss || !indexCssAssetPath) return rawIndexHtml;
+  const escapedPath = indexCssAssetPath.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+  const linkRe = new RegExp(`<link[^>]+href="${escapedPath}"[^>]*>`, 'i');
+  const styleTag = `<style data-wren-css="1">${inlinedIndexCss.replace(/<\/style/gi, '<\\/style')}</style>`;
+  return linkRe.test(rawIndexHtml)
+    ? rawIndexHtml.replace(linkRe, styleTag)
+    : rawIndexHtml.replace('</head>', `    ${styleTag}\n  </head>`);
 })();
 
-const SIGN_IN_ERRORS: Record<string, string> = {
-  access_denied: 'Google sign-in was cancelled. You can try again whenever you are ready.',
-  invalid_state: 'Your sign-in session expired. Please try again.',
-  token_exchange_failed: 'Could not complete sign-in with Google. Please try again.',
-  userinfo_failed: 'Could not fetch your Google profile. Please try again.',
-  google_not_configured: 'Google Sign-In is not configured on this server yet.',
-  oauth_failed: 'Something went wrong signing in with Google. Please try again.',
-};
+const linkHeaderValue = earlyLinkHeaders.join(', ');
 
-function escapeHtml(value: string): string {
-  return value
-    .replace(/&/g, '&amp;')
-    .replace(/</g, '&lt;')
-    .replace(/>/g, '&gt;')
-    .replace(/"/g, '&quot;')
-    .replace(/'/g, '&#39;');
+const prefetchLinksHtml = coreJsAssets
+  .map((assetPath) => `<link rel="prefetch" href="${assetPath}" as="script" crossorigin />`)
+  .join('\n  ');
+
+const serviceWorkerJs = `/* Wren build ${buildVersion} */
+const BUILD_ID = ${JSON.stringify(buildVersion)};
+const ASSET_CACHE = 'wren-assets-' + BUILD_ID;
+const SHELL_CACHE = 'wren-shell-' + BUILD_ID;
+const PRECACHE = ${JSON.stringify(coreJsAssets)};
+
+self.addEventListener('install', (event) => {
+  event.waitUntil(
+    caches.open(ASSET_CACHE).then((c) => c.addAll(PRECACHE)).catch(() => undefined).then(() => self.skipWaiting()),
+  );
+});
+
+self.addEventListener('activate', (event) => {
+  event.waitUntil(
+    caches.keys().then((keys) =>
+      Promise.all(keys.filter((k) => k !== ASSET_CACHE && k !== SHELL_CACHE).map((k) => caches.delete(k))),
+    ).then(() => self.clients.claim()),
+  );
+});
+
+self.addEventListener('message', (event) => {
+  if (event.data && event.data.type === 'CLEAR_AUTH_CACHE') {
+    event.waitUntil(caches.delete(SHELL_CACHE));
+  }
+});
+
+async function refreshShell(req, cacheKey) {
+  try {
+    const res = await fetch(req, { credentials: 'same-origin' });
+    if (res.ok && res.headers.get('x-wren-auth') === '1') {
+      const html = await res.text();
+      const marked = html.replace('</head>', '<meta name="wren-sw-stale" content="1" /></head>');
+      const headers = new Headers(res.headers);
+      headers.delete('content-encoding');
+      headers.delete('content-length');
+      const cache = await caches.open(SHELL_CACHE);
+      await cache.put(cacheKey, new Response(marked, { status: 200, headers }));
+      return;
+    }
+    if (res.headers.get('x-wren-auth') === '0') {
+      await caches.delete(SHELL_CACHE);
+    }
+  } catch {
+    // offline or transient failure: leave existing cache intact
+  }
 }
 
-function renderSignInHtml(opts: { googleEnabled: boolean; authError: string | null; nextPath: string }): string {
-  const safeNext = opts.nextPath.startsWith('/') && !opts.nextPath.startsWith('//') ? opts.nextPath : '/home';
-  const loginHref = `/api/auth/google?next=${encodeURIComponent(safeNext === '/' ? '/home' : safeNext)}`;
-  const errorText = opts.authError
-    ? (SIGN_IN_ERRORS[opts.authError] ?? `Sign-in failed (${opts.authError}).`)
-    : null;
+self.addEventListener('fetch', (event) => {
+  const req = event.request;
+  if (req.method !== 'GET') return;
+  const url = new URL(req.url);
+  if (url.origin !== self.location.origin) return;
+  if (url.pathname.startsWith('/api/') || url.pathname === '/privacy' || url.pathname === '/sw.js') return;
 
-  return `<!doctype html>
-<html lang="en">
-<head>
-  <meta charset="UTF-8" />
-  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <meta name="color-scheme" content="light" />
-  <meta name="theme-color" content="#F2F3EF" />
-  <link rel="dns-prefetch" href="https://accounts.google.com" />
-  <link rel="preconnect" href="https://accounts.google.com" crossorigin />
-  ${prefetchLinksHtml}
-  <title>Sign in — Wren</title>
-  <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='8' fill='%230E6B58'/%3E%3Cg transform='translate(5.5 6.8) scale(0.66)'%3E%3Cpath d='M3.6 6.4 L9.9 25.6 L16 9.2 L22.1 25.6 L28.4 6.4' fill='none' stroke='%23ffffff' stroke-width='5.6' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/g%3E%3C/svg%3E" />
-  <style>
-    :root{color-scheme:light}
-    *{box-sizing:border-box}
-    body{margin:0;min-height:100dvh;display:flex;align-items:center;justify-content:center;padding:48px 24px;background:#f2f3ef;color:#141718;font-family:ui-sans-serif,system-ui,-apple-system,"Segoe UI",Roboto,Helvetica,Arial,sans-serif;-webkit-font-smoothing:antialiased}
-    .card{width:100%;max-width:420px;background:#fff;border:1px solid #dfe3dc;border-radius:15px;padding:32px;box-shadow:0 1px 2px rgb(20 23 24/.035),0 4px 12px rgb(20 23 24/.015)}
-    .brand{display:flex;align-items:center;gap:10px}
-    .mark{width:36px;height:36px;border-radius:10px;background:linear-gradient(160deg,#117c66 0%,#0b5949 100%);display:grid;place-items:center;box-shadow:0 1px 2px rgb(14 107 88/.28)}
-    .word{font-size:24px;font-weight:800;letter-spacing:-.035em;color:#141718}
-    h1{margin:24px 0 0;font-size:26px;font-weight:700;line-height:1.18;letter-spacing:-.03em;color:#141718}
-    .sub{margin:8px 0 0;font-size:15px;line-height:1.55;color:#4b545c}
-    .err{margin-top:20px;border-radius:12px;border:1px solid rgb(201 48 56/.25);background:#fdecee;padding:10px 14px;font-size:13px;line-height:1.45;color:#a8222a}
-    .cta-wrap{margin-top:24px}
-    .cta{display:flex;align-items:center;justify-content:center;gap:12px;width:100%;height:48px;padding:0 20px;border-radius:11px;border:1px solid #c8cfc4;background:#fff;color:#141718;font-size:15px;font-weight:600;text-decoration:none;box-shadow:0 1px 2px rgb(20 23 24/.04);transition:border-color .14s ease,background-color .14s ease,transform .09s ease}
-    .cta:hover{border-color:#bcdfd4;background:#f6f7f4}
-    .cta:active{transform:scale(.99)}
-    .cta:focus-visible{outline:2px solid #0e6b58;outline-offset:2px}
-    .unconf{border-radius:12px;border:1px solid #dfe3dc;background:#e9ece6;padding:12px 16px;font-size:13px;line-height:1.5;color:#4b545c}
-    .note{margin:20px 0 0;font-size:12px;line-height:1.6;color:#4b545c}
-    .note a{color:#095243;font-weight:600;text-decoration:none}
-    .note a:hover{text-decoration:underline}
-  </style>
-</head>
-<body>
-  <main class="card">
-    <div class="brand">
-      <span class="mark" aria-hidden="true">
-        <svg width="20" height="20" viewBox="0 0 32 32" fill="none"><path d="M4.5 7.5L10.5 24.5L16 10.5L21.5 24.5L27.5 7.5" stroke="#fff" stroke-width="4" stroke-linecap="round" stroke-linejoin="round"/></svg>
-      </span>
-      <span class="word">Wren</span>
-    </div>
-    <h1>Sign in to join the feed</h1>
-    <p class="sub">Post, reply, follow people, and get a real-time feed ranked around what you actually read.</p>
-    ${errorText ? `<div role="alert" class="err">${escapeHtml(errorText)}</div>` : ''}
-    <div class="cta-wrap">
-      ${
-        opts.googleEnabled
-          ? `<a class="cta" href="${escapeHtml(loginHref)}"><svg width="20" height="20" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path fill="#4285F4" d="M23.49 12.27c0-.79-.07-1.55-.2-2.27H12v4.3h6.44a5.5 5.5 0 0 1-2.39 3.61v3h3.87c2.26-2.08 3.57-5.15 3.57-8.64Z"/><path fill="#34A853" d="M12 24c3.24 0 5.95-1.07 7.93-2.91l-3.87-3c-1.07.72-2.44 1.14-4.06 1.14-3.12 0-5.77-2.11-6.72-4.95H1.28v3.1A12 12 0 0 0 12 24Z"/><path fill="#FBBC05" d="M5.28 14.28A7.2 7.2 0 0 1 4.9 12c0-.79.14-1.56.38-2.28v-3.1H1.28A12 12 0 0 0 0 12c0 1.94.46 3.77 1.28 5.38l4-3.1Z"/><path fill="#EA4335" d="M12 4.77c1.76 0 3.34.61 4.58 1.8l3.44-3.44C17.95 1.19 15.24 0 12 0A12 12 0 0 0 1.28 6.62l4 3.1c.95-2.84 3.6-4.95 6.72-4.95Z"/></svg><span>Continue with Google</span></a>`
-          : `<div class="unconf">Google Sign-In is not configured yet. Set <code>GOOGLE_CLIENT_ID</code> and <code>GOOGLE_CLIENT_SECRET</code> in the server environment to enable sign-in.</div>`
-      }
-    </div>
-    <p class="note">Your Google name and photo create your Wren profile. You can customize your handle and bio any time. <a href="/privacy">Privacy Policy</a></p>
-  </main>
-</body>
-</html>`;
-}
+  // Content-hashed immutable assets: instant 0ms cache-first.
+  if (url.pathname.startsWith('/assets/')) {
+    event.respondWith(
+      caches.open(ASSET_CACHE).then(async (cache) => {
+        const hit = await cache.match(req);
+        if (hit) return hit;
+        const res = await fetch(req);
+        if (res.ok) cache.put(req, res.clone());
+        return res;
+      }),
+    );
+    return;
+  }
+
+  // Authenticated Home navigation: instant stale-while-revalidate shell (<30ms paint)
+  // while revalidating fresh session + feed in the background.
+  if (
+    req.mode === 'navigate' &&
+    (url.pathname === '/' || url.pathname === '/home') &&
+    !url.searchParams.has('auth_error') &&
+    !url.searchParams.has('next')
+  ) {
+    const cacheKey = new Request(self.location.origin + '/__wren_home_shell__');
+    event.respondWith(
+      caches.open(SHELL_CACHE).then(async (cache) => {
+        const hit = await cache.match(cacheKey);
+        if (hit) {
+          event.waitUntil(refreshShell(req, cacheKey));
+          return hit;
+        }
+        const res = await fetch(req);
+        if (res.ok && res.headers.get('x-wren-auth') === '1') {
+          const clone = res.clone();
+          event.waitUntil(
+            clone.text().then((html) => {
+              const marked = html.replace('</head>', '<meta name="wren-sw-stale" content="1" /></head>');
+              const headers = new Headers(clone.headers);
+              headers.delete('content-encoding');
+              headers.delete('content-length');
+              return cache.put(cacheKey, new Response(marked, { status: 200, headers }));
+            }).catch(() => undefined),
+          );
+        } else if (res.headers.get('x-wren-auth') === '0') {
+          event.waitUntil(caches.delete(SHELL_CACHE));
+        }
+        return res;
+      }),
+    );
+  }
+});
+`;
 
 function safeInlineJson(value: unknown): string {
   return JSON.stringify(value)
@@ -378,8 +404,17 @@ if (hasDist) {
     headers['Content-Length'] = String(payload.byteLength);
     return new Response(new Uint8Array(payload), { status: 200, headers });
   });
+  // Build-versioned Service Worker for instant 0ms asset loads and <30ms repeat
+  // logged-in visits (stale-while-revalidate shell, auto-invalidated on deploy/logout).
+  app.get('/sw.js', (c) => {
+    c.header('Content-Type', 'text/javascript; charset=utf-8');
+    c.header('Cache-Control', 'no-cache, must-revalidate');
+    c.header('Service-Worker-Allowed', '/');
+    return c.body(serviceWorkerJs);
+  });
+
   // Static files outside /assets/* (favicon, robots, etc.), never intercepting `/` or `/index.html`
-  // so the SPA handler below always injects preloads + inline __WREN_BOOTSTRAP__.
+  // so the SPA handler below always injects inlined CSS, SSR shell, and __WREN_BOOTSTRAP__.
   const staticHandler = serveStatic({ root: staticRoot });
   app.use('/*', async (c, next) => {
     if (c.req.path === '/' || c.req.path === '/index.html') return next();
@@ -390,7 +425,7 @@ if (hasDist) {
     const reqPath = c.req.path.replace(/\/+$/, '') || '/';
     const isHome = reqPath === '/' || reqPath === '/home' || reqPath === '/algorithm' || reqPath === '/lab';
     const tab = c.req.query('tab') === 'following' ? 'following' : 'for_you';
-    const payload = buildBootstrapPayload(c, db, { tab, includeFeed: isHome });
+    const payload = buildBootstrapPayload(c, db, { tab, includeFeed: isHome, feedLimit: 12 });
 
     c.header('Cache-Control', 'private, no-store');
     c.header('CDN-Cache-Control', 'no-store');
@@ -398,6 +433,7 @@ if (hasDist) {
     // Zero-JS instant SSR Sign-In page for signed-out visitors: paints on the
     // first HTTP response without waiting for React, CSS, fonts, or lazy chunks.
     if (!payload.session.user && payload.session.authRequired) {
+      c.header('X-Wren-Auth', '0');
       const rawUrl = new URL(c.req.url);
       const authError = rawUrl.searchParams.get('auth_error');
       rawUrl.searchParams.delete('auth_error');
@@ -407,13 +443,31 @@ if (hasDist) {
           googleEnabled: payload.session.googleEnabled,
           authError,
           nextPath,
+          prefetchLinksHtml,
         }),
       );
     }
 
+    const user = payload.session.user;
+    const isAuthenticatedReady = Boolean(user && !user.needsOnboarding);
+    c.header('X-Wren-Auth', isAuthenticatedReady ? '1' : '0');
+
     // Non-parser-blocking JSON script tag (doesn't wait on CSSOM like executable <script>).
     const bootstrapTag = `<script id="__wren_bootstrap" type="application/json">${safeInlineJson(payload)}</script>`;
-    const html = indexHtmlBase.replace('</body>', `    ${bootstrapTag}\n  </body>`);
+    let html = indexHtmlBase;
+    if (user?.avatarUrl?.startsWith('https://lh3.googleusercontent.com/')) {
+      html = html.replace(
+        '<title>',
+        '<link rel="preconnect" href="https://lh3.googleusercontent.com" crossorigin />\n    <title>',
+      );
+    }
+    if (isAuthenticatedReady) {
+      const ssrShell = renderAppShellHtml(payload, reqPath);
+      if (ssrShell) {
+        html = html.replace('<div id="root"></div>', `<div id="root">${ssrShell}</div>`);
+      }
+    }
+    html = html.replace('</body>', `    ${bootstrapTag}\n  </body>`);
     if (linkHeaderValue) c.header('Link', linkHeaderValue);
     return c.html(html);
   });

@@ -215,10 +215,12 @@ export function HomeView({
   const [tunedChip, setTunedChip] = useState<string | null>(null);
 
   const loadingMoreRef = useRef(false);
+  const hasPaginatedRef = useRef(false);
   const sentinelRef = useRef<HTMLDivElement | null>(null);
   const restoredRef = useRef(false);
   const tunedTimer = useRef<number | null>(null);
   const usedInitialFeedRef = useRef(Boolean(initialFeed));
+  const lastInitialFeedRef = useRef<FeedResponse | null | undefined>(initialFeed);
 
   const merged = useMemo(() => applyOverrides(items, overrides), [items, overrides]);
   const atEnd = !cursor && !loading;
@@ -254,6 +256,16 @@ export function HomeView({
     void load();
   }, [load]);
 
+  // Seamlessly apply background bootstrap refreshes (e.g. after instant SW shell paint).
+  useEffect(() => {
+    if (!initialFeed || initialFeed === lastInitialFeedRef.current) return;
+    lastInitialFeedRef.current = initialFeed;
+    if (hasPaginatedRef.current) return;
+    setItems(initialFeed.items);
+    setCursor(initialFeed.nextCursor);
+    setLoading(false);
+  }, [initialFeed]);
+
   useLayoutEffect(() => {
     if (restoredRef.current || loading || !items.length) return;
     restoredRef.current = true;
@@ -272,6 +284,7 @@ export function HomeView({
   const loadMore = useCallback(async () => {
     if (loadingMoreRef.current || !cursor) return;
     loadingMoreRef.current = true;
+    hasPaginatedRef.current = true;
     setLoadingMore(true);
     try {
       const res = await api.getFeed({ tab, cursor });

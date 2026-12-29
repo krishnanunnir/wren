@@ -63,6 +63,21 @@ declare global {
   }
 }
 
+function clearSwAuthCache(): void {
+  if (typeof window === 'undefined') return;
+  if ('caches' in window) {
+    void window.caches
+      .keys()
+      .then((keys) =>
+        Promise.all(
+          keys.filter((k) => k.startsWith('wren-shell-')).map((k) => window.caches.delete(k)),
+        ),
+      )
+      .catch(() => undefined);
+  }
+  navigator.serviceWorker?.controller?.postMessage({ type: 'CLEAR_AUTH_CACHE' });
+}
+
 function consumeInlineBootstrap(): BootstrapResponse | null {
   if (typeof window === 'undefined') return null;
   let data: BootstrapResponse | null = null;
@@ -227,13 +242,14 @@ export default function App() {
   }, []);
 
   // ---------- boot (single round-trip) ----------
-  const boot = useCallback(async () => {
-    setBootError(null);
+  const boot = useCallback(async (opts?: { silent?: boolean }) => {
+    if (!opts?.silent) setBootError(null);
     try {
       const data = await api.getBootstrap();
       setAuthSession(data.session);
 
       if (!data.session.user) {
+        clearSwAuthCache();
         setCurrentUser(null);
         setInitialFeed(null);
         return;
@@ -256,11 +272,12 @@ export default function App() {
       setSimEnabled(data.profile?.settings.simEnabled ?? false);
       setUnreadCount(data.unreadCount);
     } catch {
-      setBootError('Wren could not reach its API.');
+      if (!opts?.silent) setBootError('Wren could not reach its API.');
     }
   }, []);
 
   const signOut = useCallback(async () => {
+    clearSwAuthCache();
     try {
       await api.logout();
     } catch {
@@ -295,6 +312,13 @@ export default function App() {
         url.searchParams.delete('auth_error');
         window.history.replaceState({}, '', `${url.pathname}${url.search}`);
         setAuthError(null);
+      }
+      // If this page was served instantly from the Service Worker shell cache,
+      // silently revalidate fresh session/feed/notifications in the background.
+      const staleMeta = document.querySelector('meta[name="wren-sw-stale"]');
+      if (staleMeta) {
+        staleMeta.remove();
+        void boot({ silent: true });
       }
       return;
     }
