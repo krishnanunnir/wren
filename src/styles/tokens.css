@@ -18,7 +18,7 @@
   /* ---------- colour: ink ---------- */
   --color-ink: #0f1419; /* 18.51:1 — post text, names, headings */
   --color-ink-secondary: #536471; /* 6.12:1 — handles, meta, timestamps, icons */
-  --color-ink-tertiary: #66757f; /* 4.76:1 — canvas/wash only */
+  --color-ink-tertiary: #5b6a75; /* >= 4.5:1 across canvas, wash, soft, and sunken */
   --color-ink-faint: #8b98a5; /* 2.94:1 — DECORATIVE ONLY */
 
   /* ---------- colour: lines ---------- */
@@ -67,8 +67,8 @@
   --color-note-body: #44647c; /* 5.43:1 */
 
   /* ---------- colour: poll ---------- */
-  --color-poll-track: #f1f4f7;
-  --color-poll-fill: #d3e5fe;
+  --color-poll-track: #edf1f5;
+  --color-poll-fill: #c7dffd;
 
   /* ---------- colour: states ---------- */
   --color-disabled-bg: #eff3f4;

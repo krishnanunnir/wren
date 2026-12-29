@@ -32,8 +32,13 @@ export function Modal({ open, title, onClose, maxWidth = 600, children }: ModalP
     if (gutter > 0) document.body.style.paddingRight = `${gutter}px`;
 
     const panel = panelRef.current;
-    const first = panel?.querySelector<HTMLElement>('[data-autofocus], textarea, input, button');
-    first?.focus();
+    if (panel && !panel.contains(document.activeElement)) {
+      const first =
+        panel.querySelector<HTMLElement>('[data-autofocus]') ??
+        panel.querySelector<HTMLElement>('[data-modal-body] textarea, [data-modal-body] input, [data-modal-body] select') ??
+        panel.querySelector<HTMLElement>(FOCUSABLE);
+      first?.focus();
+    }
 
     const onKeyDown = (event: KeyboardEvent): void => {
       if (event.key === 'Escape') {
@@ -98,12 +103,14 @@ export function Modal({ open, title, onClose, maxWidth = 600, children }: ModalP
             type="button"
             onClick={onClose}
             aria-label="Close"
-            className="grid size-9 shrink-0 place-items-center rounded-full text-ink-secondary transition-colors hover:bg-wash hover:text-ink"
+            className="-mr-1 grid size-10 shrink-0 place-items-center rounded-full text-ink-secondary transition-colors hover:bg-wash hover:text-ink"
           >
             <CloseIcon size={20} />
           </button>
         </header>
-        <div className="max-h-[calc(100dvh-20vh-53px)] overflow-y-auto">{children}</div>
+        <div data-modal-body="" className="max-h-[calc(100dvh-20vh-53px)] overflow-y-auto">
+          {children}
+        </div>
       </div>
     </div>,
     document.body,

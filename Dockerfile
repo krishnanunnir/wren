@@ -17,7 +17,9 @@ WORKDIR /app
 ENV NODE_ENV=production \
     HOST=0.0.0.0 \
     PORT=8080 \
-    WREN_DB_PATH=/data/wren.db
+    WREN_DB_PATH=/data/wren.db \
+    NODE_COMPILE_CACHE=/app/.compile-cache \
+    NODE_OPTIONS="--max-old-space-size=384"
 
 COPY package.json package-lock.json ./
 RUN npm ci --omit=dev && npm cache clean --force
@@ -26,7 +28,7 @@ COPY --from=builder /app/dist ./dist
 COPY shared ./shared
 COPY server ./server
 
-RUN mkdir -p /data && chown -R node:node /app /data
+RUN mkdir -p /data /app/.compile-cache && chown -R node:node /app /data
 USER node
 
 EXPOSE 8080

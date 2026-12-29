@@ -15,7 +15,6 @@ export interface KeyboardShortcutHandlers {
   onGoExplore?: () => void;
   onGoNotifications?: () => void;
   onGoBookmarks?: () => void;
-  onGoLab?: () => void;
   disabled?: boolean;
 }
 
@@ -26,7 +25,6 @@ const GO_CHORDS: Record<string, keyof KeyboardShortcutHandlers> = {
   e: 'onGoExplore',
   n: 'onGoNotifications',
   b: 'onGoBookmarks',
-  a: 'onGoLab',
 };
 
 const SINGLE_KEYS: Record<string, keyof KeyboardShortcutHandlers> = {
@@ -87,7 +85,8 @@ export function useKeyboardShortcuts(handlers: KeyboardShortcutHandlers): void {
       if (chordAt > 0 && performance.now() - chordAt <= CHORD_WINDOW_MS) {
         chordAt = 0;
         const go = GO_CHORDS[key];
-        if (go && run(event, go)) return;
+        if (go) run(event, go);
+        return;
       }
       chordAt = 0;
 

@@ -94,8 +94,8 @@ async function request<T>(path: string, init?: RequestInit): Promise<T> {
   return (await res.json()) as T;
 }
 
-function get<T>(path: string): Promise<T> {
-  return request<T>(path);
+function get<T>(path: string, signal?: AbortSignal): Promise<T> {
+  return request<T>(path, signal ? { signal } : undefined);
 }
 
 function send<T>(method: 'POST' | 'PATCH' | 'DELETE', path: string, body?: unknown): Promise<T> {
@@ -333,11 +333,22 @@ export function connectSSE(onEvent: SSESubscriber): () => void {
 
   let source: EventSource | null = null;
   let retryTimer: ReturnType<typeof setTimeout> | null = null;
+  let hideTimer: ReturnType<typeof setTimeout> | null = null;
   let attempt = 0;
   let closed = false;
 
+  const closeSource = (): void => {
+    if (retryTimer !== null) {
+      clearTimeout(retryTimer);
+      retryTimer = null;
+    }
+    source?.close();
+    source = null;
+  };
+
   const open = (): void => {
-    if (closed) return;
+    if (closed || source) return;
+    if (typeof document !== 'undefined' && document.hidden) return;
     source = new EventSource(`${BASE}/stream`);
 
     source.onopen = () => {
@@ -358,22 +369,60 @@ export function connectSSE(onEvent: SSESubscriber): () => void {
 
     source.onerror = () => {
       if (closed) return;
-      source?.close();
-      source = null;
-      const delay = Math.min(500 * 2 ** attempt, 15_000);
+      closeSource();
+      const base = Math.min(500 * 2 ** attempt, 15_000);
+      const jitter = Math.round(base * (0.8 + Math.random() * 0.4));
       attempt += 1;
-      retryTimer = setTimeout(open, delay);
+      retryTimer = setTimeout(open, jitter);
     };
   };
+
+  const onVisibility = (): void => {
+    if (closed) return;
+    if (document.hidden) {
+      hideTimer ??= setTimeout(() => {
+        hideTimer = null;
+        if (document.hidden) closeSource();
+      }, 45_000);
+      return;
+    }
+    if (hideTimer !== null) {
+      clearTimeout(hideTimer);
+      hideTimer = null;
+    }
+    if (!source) open();
+  };
+
+  // Close on pagehide so browser bfcache stays eligible; reopen on pageshow.
+  const onPageHide = (): void => {
+    closeSource();
+  };
+  const onPageShow = (): void => {
+    if (!closed && !source) open();
+  };
+
+  if (typeof document !== 'undefined') {
+    document.addEventListener('visibilitychange', onVisibility);
+  }
+  if (typeof window !== 'undefined') {
+    window.addEventListener('pagehide', onPageHide);
+    window.addEventListener('pageshow', onPageShow);
+  }
 
   open();
 
   return () => {
     closed = true;
-    if (retryTimer !== null) clearTimeout(retryTimer);
-    retryTimer = null;
-    source?.close();
-    source = null;
+    if (hideTimer !== null) clearTimeout(hideTimer);
+    hideTimer = null;
+    if (typeof document !== 'undefined') {
+      document.removeEventListener('visibilitychange', onVisibility);
+    }
+    if (typeof window !== 'undefined') {
+      window.removeEventListener('pagehide', onPageHide);
+      window.removeEventListener('pageshow', onPageShow);
+    }
+    closeSource();
   };
 }
 
@@ -465,6 +514,7 @@ export const api = {
     tab?: 'top' | 'latest' | 'people' | 'media';
     cursor?: string | null;
     limit?: number;
+    signal?: AbortSignal;
   }): Promise<SearchResponse> =>
     get<SearchResponse>(
       `/search${qs({
@@ -473,6 +523,7 @@ export const api = {
         cursor: params.cursor ?? null,
         limit: params.limit,
       })}`,
+      params.signal,
     ),
 
   /* ---------- people ---------- */

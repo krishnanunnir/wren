@@ -31,11 +31,20 @@ const PRAGMAS = `
   PRAGMA foreign_keys = ON;
   PRAGMA busy_timeout = 5000;
   PRAGMA temp_store = MEMORY;
+  PRAGMA cache_size = -32000;
+  PRAGMA wal_autocheckpoint = 1000;
   PRAGMA mmap_size = 268435456;
+  PRAGMA analysis_limit = 1000;
 `;
 
 function configure(db: DatabaseSync): void {
   db.exec(PRAGMAS);
+  try {
+    db.exec('PRAGMA optimize = 0x10002;');
+  } catch {
+    // Older SQLite builds without 0x10002 mask fall back cleanly.
+    db.exec('PRAGMA optimize;');
+  }
 }
 
 /**

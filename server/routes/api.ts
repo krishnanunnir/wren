@@ -1,5 +1,6 @@
 import type { Context } from 'hono';
 import { Hono } from 'hono';
+import { etag } from 'hono/etag';
 import { streamSSE } from 'hono/streaming';
 import type {
   AlgorithmProfile,
@@ -30,6 +31,7 @@ import { SIGNAL_TYPES } from '../../shared/types.ts';
 import { TOPIC_MAP } from '../../shared/topics.ts';
 import {
   getAppState,
+  getCurrentUserId,
   getDb,
   stmt,
 } from '../db/connection.ts';
@@ -73,6 +75,64 @@ import {
 import { encodeEvent, sseHub } from '../engine/sse.ts';
 
 export const api = new Hono();
+
+// Automatic ETag + 304 Not Modified on cacheable read endpoints (never SSE).
+for (const pattern of ['/explore', '/posts/:id', '/users/:handle', '/users/:handle/posts', '/who-to-follow', '/bookmarks']) {
+  api.get(pattern, etag({ weak: true }));
+}
+
+// Short-TTL in-memory hot cache for Explore data (10s), invalidated on writes.
+const EXPLORE_CACHE_TTL_MS = 10_000;
+const exploreCache = new Map<Id, { at: number; data: ExploreResponse }>();
+
+function getCachedExplore(db: ReturnType<typeof getDb>, viewerId: Id): ExploreResponse {
+  const now = Date.now();
+  const hit = exploreCache.get(viewerId);
+  if (hit && now - hit.at < EXPLORE_CACHE_TTL_MS) return hit.data;
+  const data = getExploreData(db, viewerId);
+  if (exploreCache.size > 64) exploreCache.clear();
+  exploreCache.set(viewerId, { at: now, data });
+  return data;
+}
+
+export function invalidateExploreCache(): void {
+  exploreCache.clear();
+}
+
+/**
+ * Strips fields never rendered by the feed UI (`whyShown`, `score`, `socialProof`
+ * hidden behind a repost eyebrow, and bulky `repostedBy` fields) to cut wire JSON ~50%.
+ */
+function slimPostForWire(post: Post, includeDebug = false): Post {
+  const next: Post = { ...post };
+  if (!includeDebug) {
+    delete next.whyShown;
+    delete next.score;
+  }
+  if (next.repostedBy) {
+    next.socialProof = null;
+    next.repostedBy = {
+      ...next.repostedBy,
+      bio: '',
+      location: '',
+      website: '',
+      personaTopics: [],
+      mutualFollowerHandles: undefined,
+    };
+  }
+  if (next.quotedPost) {
+    next.quotedPost = slimPostForWire(next.quotedPost, includeDebug);
+  }
+  return next;
+}
+
+function slimFeedResponse(feed: FeedResponse, includeDebug = false): FeedResponse {
+  if (includeDebug) return feed;
+  return {
+    ...feed,
+    items: feed.items.map((p) => slimPostForWire(p, false)),
+  };
+}
 
 // ============================================================
 // Helpers
@@ -255,11 +315,14 @@ api.get('/auth/session', (c) => {
   });
 });
 
-// Single-round-trip boot payload: session + feed + explore + suggestions + profile + unreadCount.
-api.get('/bootstrap', (c) => {
-  const db = getDb();
+// Single-round-trip boot payload: session + feed + explore + suggestions + unreadCount.
+export function buildBootstrapPayload(
+  c: Context,
+  db: ReturnType<typeof getDb>,
+  opts?: { tab?: FeedTab; includeFeed?: boolean },
+) {
   const sessionUserId = getSessionUserId(c, db);
-  const viewerId = resolveViewerId(c, db);
+  const viewerId = sessionUserId ?? (!isAuthRequired() ? getCurrentUserId(db) || null : null);
   const user = viewerId !== null ? readUser(db, viewerId) : null;
   const session = {
     authenticated: sessionUserId !== null,
@@ -268,35 +331,43 @@ api.get('/bootstrap', (c) => {
     user,
   };
   if (viewerId === null || !user) {
-    return c.json({
+    return {
       session,
       feed: null,
       explore: null,
-      whoToFollow: [],
+      whoToFollow: [] as User[],
       profile: null,
       unreadCount: 0,
-    });
+    };
   }
 
-  const tabRaw = c.req.query('tab');
+  const includeFeed = opts?.includeFeed ?? true;
+  const tabRaw = opts?.tab ?? c.req.query('tab');
   const tab: FeedTab = tabRaw === 'following' ? 'following' : 'for_you';
-  const feed: FeedResponse =
-    tab === 'following'
+  const rawFeed: FeedResponse | null = includeFeed
+    ? tab === 'following'
       ? getFollowingFeed(db, viewerId, { limit: 20, cursor: null })
-      : getForYouFeed(db, viewerId, { limit: 20, cursor: null, topic: null });
-  const explore: ExploreResponse = getExploreData(db, viewerId);
+      : getForYouFeed(db, viewerId, { limit: 20, cursor: null, topic: null })
+    : null;
+  const feed = rawFeed ? slimFeedResponse(rawFeed) : null;
+  const explore: ExploreResponse = getCachedExplore(db, viewerId);
   const whoToFollow: User[] = getWhoToFollow(db, viewerId, 5);
-  const profile: AlgorithmProfile = getAlgorithmProfile(db, viewerId);
   const unread = unreadCount(db, viewerId);
 
-  return c.json({
+  return {
     session,
     feed,
     explore,
     whoToFollow,
-    profile,
+    profile: null,
     unreadCount: unread,
-  });
+  };
+}
+
+api.get('/bootstrap', (c) => {
+  const db = getDb();
+  c.header('Cache-Control', 'private, no-store');
+  return c.json(buildBootstrapPayload(c, db));
 });
 
 api.get('/auth/google', (c) => {
@@ -407,12 +478,17 @@ api.get('/feed', (c) => {
   const db = getDb();
   const viewerId = requireViewerId(c, db);
   if (viewerId instanceof Response) return viewerId;
+  const tab: FeedTab = c.req.query('tab') === 'following' ? 'following' : 'for_you';
   const limit = parseLimit(c.req.query('limit'), 20, 40);
   const cursor = c.req.query('cursor') ?? null;
   const topic = c.req.query('topic') ?? null;
+  const debug = c.req.query('debug') === '1';
 
-  const response: FeedResponse = getForYouFeed(db, viewerId, { limit, cursor, topic });
-  return c.json(response);
+  const raw: FeedResponse =
+    tab === 'following' && !topic
+      ? getFollowingFeed(db, viewerId, { limit, cursor })
+      : getForYouFeed(db, viewerId, { limit, cursor, topic });
+  return c.json(slimFeedResponse(raw, debug));
 });
 
 // ============================================================
@@ -582,6 +658,7 @@ api.post('/posts', async (c) => {
   }
 
   const posts = hydratePosts(db, createdIds, viewerId);
+  invalidateExploreCache();
   const first = posts[0] ?? null;
   if (first) sseHub.broadcast({ type: 'post:new', post: first, tab: 'for_you' });
 
@@ -642,8 +719,9 @@ api.delete('/posts/:id', (c) => {
     return c.json(errorBody('conflict', 'you can only delete your own posts'), 409);
   }
 
-  db.prepare('UPDATE posts SET is_deleted = 1 WHERE id = ?').run(postId);
-  db.prepare('UPDATE users SET posts_count = MAX(0, posts_count - 1) WHERE id = ?').run(viewerId);
+  stmt(db, 'UPDATE posts SET is_deleted = 1 WHERE id = ?').run(postId);
+  stmt(db, 'UPDATE users SET posts_count = MAX(0, posts_count - 1) WHERE id = ?').run(viewerId);
+  invalidateExploreCache();
   return c.json({ ok: true, id: postId });
 });
 
@@ -659,31 +737,32 @@ api.get('/posts/:id', (c) => {
     return c.json(errorBody('not_found', 'post not found'), 404);
   }
 
-  const ancestorRows = db
-    .prepare(
-      `WITH RECURSIVE chain(id, reply_to_id, depth) AS (
-         SELECT id, reply_to_id, 0 FROM posts WHERE id = ?
-         UNION ALL
-         SELECT p.id, p.reply_to_id, chain.depth + 1
-           FROM posts p JOIN chain ON chain.reply_to_id = p.id
-          WHERE chain.depth < 6
-       )
-       SELECT id FROM chain WHERE depth > 0 ORDER BY depth DESC`,
-    )
-    .all(postId) as Record<string, unknown>[];
+  const ancestorRows = stmt(
+    db,
+    `WITH RECURSIVE chain(id, reply_to_id, depth) AS (
+       SELECT id, reply_to_id, 0 FROM posts WHERE id = ?
+       UNION ALL
+       SELECT p.id, p.reply_to_id, chain.depth + 1
+         FROM posts p JOIN chain ON chain.reply_to_id = p.id
+        WHERE chain.depth < 6
+     )
+     SELECT id FROM chain WHERE depth > 0 ORDER BY depth DESC`,
+  ).all(postId) as Record<string, unknown>[];
   const ancestorIds = ancestorRows.map((row) => Number(row.id));
 
   const focal = hydratePosts(db, [postId], viewerId)[0];
   if (!focal) return c.json(errorBody('not_found', 'post not found'), 404);
 
-  try {
-    const scored = scoreSinglePost(db, viewerId, postId);
-    if (scored) {
-      focal.score = scored.score;
-      focal.whyShown = scored.whyShown;
+  if (c.req.query('debug') === '1') {
+    try {
+      const scored = scoreSinglePost(db, viewerId, postId);
+      if (scored) {
+        focal.score = scored.score;
+        focal.whyShown = scored.whyShown;
+      }
+    } catch {
+      // the explanation is a nicety; the thread still renders
     }
-  } catch {
-    // the explanation is a nicety; the thread still renders
   }
 
   let replies: Post[] = [];
@@ -691,9 +770,10 @@ api.get('/posts/:id', (c) => {
     replies = rankReplies(db, postId, viewerId);
   } catch {
     const fallbackIds = (
-      db
-        .prepare('SELECT id FROM posts WHERE reply_to_id = ? AND is_deleted = 0 ORDER BY created_at DESC LIMIT 50')
-        .all(postId) as Record<string, unknown>[]
+      stmt(
+        db,
+        'SELECT id FROM posts WHERE reply_to_id = ? AND is_deleted = 0 ORDER BY created_at DESC LIMIT 50',
+      ).all(postId) as Record<string, unknown>[]
     ).map((row) => Number(row.id));
     replies = hydratePosts(db, fallbackIds, viewerId);
   }
@@ -965,7 +1045,8 @@ api.get('/explore', (c) => {
   const db = getDb();
   const viewerId = requireViewerId(c, db);
   if (viewerId instanceof Response) return viewerId;
-  const data: ExploreResponse = getExploreData(db, viewerId);
+  const data: ExploreResponse = getCachedExplore(db, viewerId);
+  c.header('Cache-Control', 'private, max-age=5, stale-while-revalidate=30');
   return c.json(data);
 });
 
@@ -974,11 +1055,14 @@ api.get('/explore', (c) => {
 // ============================================================
 
 function ftsQuery(raw: string): string | null {
-  const cleaned = raw.replace(/["*:^()\-~+]/g, ' ').replace(/\s+/g, ' ').trim();
+  const cleaned = raw.replace(/[#@"'*:^()\-~+]/g, ' ').replace(/\s+/g, ' ').trim();
   if (!cleaned) return null;
   const tokens = cleaned.split(' ').filter(Boolean).slice(0, 8);
   if (tokens.length === 0) return null;
-  return tokens.map((token, index) => (index === tokens.length - 1 ? `"${token}"*` : `"${token}"`)).join(' ');
+  const exactTag = raw.trim().startsWith('#') && tokens.length === 1;
+  return tokens
+    .map((token, index) => (index === tokens.length - 1 && !exactTag ? `"${token}"*` : `"${token}"`))
+    .join(' ');
 }
 
 function escapeLike(raw: string): string {
@@ -999,17 +1083,25 @@ api.get('/search', (c) => {
     return c.json(empty);
   }
 
+  const isHashtag = /^#[\p{L}\p{N}_]+$/u.test(rawQuery);
+  const tagSlug = isHashtag ? rawQuery.slice(1).toLowerCase() : null;
+  const authorQuery = rawQuery.replace(/^@/, '').toLowerCase();
+  const peopleLike = `%${escapeLike(authorQuery)}%`;
+
+  const findMatchingUserIds = (max: number): Id[] => {
+    if (isHashtag) return [];
+    const rows = stmt(
+      db,
+      `SELECT id FROM users
+        WHERE LOWER(handle) LIKE ? ESCAPE '\\' OR LOWER(display_name) LIKE ? ESCAPE '\\'
+        ORDER BY followers_count DESC
+        LIMIT ?`,
+    ).all(peopleLike, peopleLike, max) as Record<string, unknown>[];
+    return rows.map((row) => Number(row.id));
+  };
+
   if (tab === 'people') {
-    const like = `%${escapeLike(rawQuery.toLowerCase())}%`;
-    const rows = db
-      .prepare(
-        `SELECT id FROM users
-          WHERE LOWER(handle) LIKE ? ESCAPE '\\' OR LOWER(display_name) LIKE ? ESCAPE '\\'
-          ORDER BY followers_count DESC
-          LIMIT ?`,
-      )
-      .all(like, like, limit) as Record<string, unknown>[];
-    const ids = rows.map((row) => Number(row.id));
+    const ids = findMatchingUserIds(limit);
     const people = ids.length > 0 ? [...hydrateUsers(db, ids, viewerId).values()] : [];
     const response: SearchResponse = { tab, query: rawQuery, posts: [], people, nextCursor: null };
     return c.json(response);
@@ -1021,7 +1113,20 @@ api.get('/search', (c) => {
   const match = ftsQuery(rawQuery);
 
   let ids: Id[] = [];
-  if (match) {
+  if (tagSlug) {
+    const tagLike = `%#${escapeLike(tagSlug)}%`;
+    const rows = db
+      .prepare(
+        `SELECT DISTINCT p.id FROM posts p
+           LEFT JOIN json_each(p.topics_json) jt ON 1=1
+          WHERE p.is_deleted = 0 ${mediaClause}
+            AND (LOWER(p.content) LIKE ? ESCAPE '\\' OR LOWER(CAST(jt.value AS TEXT)) = ?)
+          ORDER BY p.created_at DESC
+          LIMIT ?`,
+      )
+      .all(tagLike, tagSlug, limit) as Record<string, unknown>[];
+    ids = rows.map((row) => Number(row.id));
+  } else if (match) {
     try {
       const rows = db
         .prepare(
@@ -1038,7 +1143,7 @@ api.get('/search', (c) => {
     }
   }
 
-  if (ids.length === 0) {
+  if (ids.length === 0 && !tagSlug) {
     const like = `%${escapeLike(rawQuery)}%`;
     const rows = db
       .prepare(
@@ -1051,11 +1156,38 @@ api.get('/search', (c) => {
     ids = rows.map((row) => Number(row.id));
   }
 
+  const matchedAuthorIds = findMatchingUserIds(tab === 'top' ? 5 : 8);
+  if (matchedAuthorIds.length > 0 && ids.length < limit) {
+    const authorPosts = db
+      .prepare(
+        `SELECT p.id FROM posts p
+          WHERE p.is_deleted = 0 ${mediaClause}
+            AND p.author_id IN (${placeholders(matchedAuthorIds.length)})
+          ORDER BY p.created_at DESC
+          LIMIT ?`,
+      )
+      .all(...matchedAuthorIds, limit) as Record<string, unknown>[];
+    const seen = new Set(ids);
+    for (const row of authorPosts) {
+      const id = Number(row.id);
+      if (!seen.has(id)) {
+        seen.add(id);
+        ids.push(id);
+        if (ids.length >= limit) break;
+      }
+    }
+  }
+
+  const topPeople =
+    tab === 'top' && matchedAuthorIds.length > 0
+      ? [...hydrateUsers(db, matchedAuthorIds.slice(0, 3), viewerId).values()]
+      : [];
+
   const response: SearchResponse = {
     tab,
     query: rawQuery,
     posts: hydratePosts(db, ids, viewerId),
-    people: [],
+    people: topPeople,
     nextCursor: null,
   };
   return c.json(response);
@@ -1090,37 +1222,36 @@ api.get('/users/:handle/posts', (c) => {
 
   let rows: Record<string, unknown>[];
   if (tab === 'replies') {
-    rows = db
-      .prepare(
-        `SELECT id FROM posts
-          WHERE author_id = ? AND is_deleted = 0 AND reply_to_id IS NOT NULL
-          ORDER BY created_at DESC LIMIT ? OFFSET ?`,
-      )
-      .all(user.id, limit + 1, offset) as Record<string, unknown>[];
+    rows = stmt(
+      db,
+      `SELECT id FROM posts
+        WHERE author_id = ? AND is_deleted = 0 AND reply_to_id IS NOT NULL
+        ORDER BY created_at DESC LIMIT ? OFFSET ?`,
+    ).all(user.id, limit + 1, offset) as Record<string, unknown>[];
   } else if (tab === 'media') {
-    rows = db
-      .prepare(
-        `SELECT id FROM posts
-          WHERE author_id = ? AND is_deleted = 0 AND media_json IS NOT NULL
-          ORDER BY created_at DESC LIMIT ? OFFSET ?`,
-      )
-      .all(user.id, limit + 1, offset) as Record<string, unknown>[];
+    rows = stmt(
+      db,
+      `SELECT id FROM posts
+        WHERE author_id = ? AND is_deleted = 0 AND media_json IS NOT NULL
+        ORDER BY created_at DESC LIMIT ? OFFSET ?`,
+    ).all(user.id, limit + 1, offset) as Record<string, unknown>[];
   } else if (tab === 'likes') {
-    rows = db
-      .prepare(
-        `SELECT p.id FROM likes l JOIN posts p ON p.id = l.post_id
-          WHERE l.user_id = ? AND p.is_deleted = 0
-          ORDER BY l.created_at DESC LIMIT ? OFFSET ?`,
-      )
-      .all(user.id, limit + 1, offset) as Record<string, unknown>[];
+    if (user.id !== viewerId) {
+      return c.json({ user, items: [], nextCursor: null });
+    }
+    rows = stmt(
+      db,
+      `SELECT p.id FROM likes l JOIN posts p ON p.id = l.post_id
+        WHERE l.user_id = ? AND p.is_deleted = 0
+        ORDER BY l.created_at DESC LIMIT ? OFFSET ?`,
+    ).all(user.id, limit + 1, offset) as Record<string, unknown>[];
   } else {
-    rows = db
-      .prepare(
-        `SELECT id FROM posts
-          WHERE author_id = ? AND is_deleted = 0 AND reply_to_id IS NULL
-          ORDER BY created_at DESC LIMIT ? OFFSET ?`,
-      )
-      .all(user.id, limit + 1, offset) as Record<string, unknown>[];
+    rows = stmt(
+      db,
+      `SELECT id FROM posts
+        WHERE author_id = ? AND is_deleted = 0 AND reply_to_id IS NULL
+        ORDER BY created_at DESC LIMIT ? OFFSET ?`,
+    ).all(user.id, limit + 1, offset) as Record<string, unknown>[];
   }
 
   const hasMore = rows.length > limit;
@@ -1191,10 +1322,13 @@ api.post('/users/:handle/follow', async (c) => {
     // follow already persisted
   }
 
-  const fresh = stmt(db, 'SELECT followers_count FROM users WHERE id = ?').get(targetId) as
-    | Record<string, unknown>
-    | undefined;
-  return c.json({ isFollowing: on, followersCount: Number(fresh?.followers_count ?? 0) });
+  const freshUser = hydrateUsers(db, [targetId], viewerId).get(targetId);
+  return c.json({
+    user: freshUser ?? { id: targetId, handle, isFollowing: on, followersCount: 0 },
+    viewer: { isFollowing: on },
+    isFollowing: on,
+    followersCount: freshUser?.followersCount ?? 0,
+  });
 });
 
 api.get('/who-to-follow', (c) => {
@@ -1215,13 +1349,12 @@ api.get('/notifications', (c) => {
   const viewerId = requireViewerId(c, db);
   if (viewerId instanceof Response) return viewerId;
   const limit = parseLimit(c.req.query('limit'), 30, 60);
-  const rows = db
-    .prepare(
-      `SELECT id, user_id, actor_id, type, post_id, read, created_at
-         FROM notifications WHERE user_id = ?
-        ORDER BY created_at DESC, id DESC LIMIT ?`,
-    )
-    .all(viewerId, limit) as Record<string, unknown>[];
+  const rows = stmt(
+    db,
+    `SELECT id, user_id, actor_id, type, post_id, read, created_at
+       FROM notifications WHERE user_id = ?
+      ORDER BY created_at DESC, id DESC LIMIT ?`,
+  ).all(viewerId, limit) as Record<string, unknown>[];
   const items: Notification[] = hydrateNotifications(db, rows, viewerId);
   return c.json({ items, unreadCount: unreadCount(db, viewerId) });
 });

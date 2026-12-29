@@ -9,7 +9,8 @@ const VOTE_OPTION =
   'focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand';
 
 function barStyle(percentage: number, index: number): CSSProperties {
-  return { '--w': `${Math.min(100, Math.max(0, percentage))}%`, '--i': index } as CSSProperties;
+  const ratio = Math.min(1, Math.max(0, percentage / 100));
+  return { '--p': ratio, '--i': index } as CSSProperties;
 }
 
 function formatEndsIn(endsAt: number, ended: boolean): string {
@@ -91,7 +92,7 @@ export function PollCard({ poll, onVote }: PollCardProps) {
                       <CheckIcon size={16} />
                     </span>
                   )}
-                  <span className="truncate">{option.label}</span>
+                  <span className="break-words">{option.label}</span>
                 </span>
                 <span className="poll__pct shrink-0 pl-2 font-bold text-ink">
                   {percent(option.percentage)}%
@@ -115,7 +116,7 @@ export function PollCard({ poll, onVote }: PollCardProps) {
               }}
               onPointerDown={(event) => event.stopPropagation()}
             >
-              <span className="poll__label truncate">{option.label}</span>
+              <span className="poll__label break-words">{option.label}</span>
             </button>
           ))}
         </div>
@@ -123,7 +124,9 @@ export function PollCard({ poll, onVote }: PollCardProps) {
 
       <div className="poll__meta flex items-center gap-1">
         <Odometer value={poll.totalVotes} />
-        <span>votes · {formatEndsIn(poll.endsAt, poll.ended)}</span>
+        <span>
+          {poll.totalVotes === 1 ? 'vote' : 'votes'} · {formatEndsIn(poll.endsAt, poll.ended)}
+        </span>
       </div>
 
       <p className="sr-only" aria-live="polite">

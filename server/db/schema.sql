@@ -120,6 +120,9 @@ CREATE INDEX IF NOT EXISTS idx_posts_created_all ON posts(created_at DESC);
 CREATE INDEX IF NOT EXISTS idx_posts_author_created
   ON posts(author_id, created_at DESC) WHERE is_deleted = 0;
 
+CREATE INDEX IF NOT EXISTS idx_posts_author_top_created
+  ON posts(author_id, created_at DESC) WHERE is_deleted = 0 AND reply_to_id IS NULL;
+
 -- Threads: replies of a post, both for thread view and reply counts.
 CREATE INDEX IF NOT EXISTS idx_posts_reply_to
   ON posts(reply_to_id, created_at DESC) WHERE reply_to_id IS NOT NULL;
@@ -258,6 +261,8 @@ CREATE TABLE IF NOT EXISTS notifications (
   created_at INTEGER NOT NULL
 );
 CREATE INDEX IF NOT EXISTS idx_notifications_user_created ON notifications(user_id, created_at DESC);
+CREATE INDEX IF NOT EXISTS idx_notifications_user_created_id
+  ON notifications(user_id, created_at DESC, id DESC);
 -- Unread badge + read/unread filtering.
 CREATE INDEX IF NOT EXISTS idx_notifications_user_read
   ON notifications(user_id, read, created_at DESC);

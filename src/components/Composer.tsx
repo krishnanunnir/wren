@@ -1,5 +1,6 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import type {
+  CSSProperties,
   KeyboardEvent as ReactKeyboardEvent,
   MouseEvent as ReactMouseEvent,
   ReactNode,
@@ -148,6 +149,7 @@ export interface ComposerProps {
   mode?: 'inline' | 'modal';
   replyTo?: Post | null;
   quotePost?: Post | null;
+  hideEmbeddedReply?: boolean;
   placeholder?: string;
   autoFocus?: boolean;
   /** Receives the created post when the composer posts through `api.createPost`. */
@@ -162,6 +164,7 @@ export function Composer({
   mode = 'inline',
   replyTo = null,
   quotePost = null,
+  hideEmbeddedReply = false,
   placeholder = "What's happening?",
   autoFocus = false,
   onSubmitted,
@@ -172,13 +175,14 @@ export function Composer({
   const [activeIndex, setActiveIndex] = useState(0);
   const [focused, setFocused] = useState(autoFocus);
   const [poll, setPoll] = useState<PollDraft | null>(null);
+  const [pollTouched, setPollTouched] = useState(false);
   const [code, setCode] = useState<CodeDraft | null>(null);
   const [chart, setChart] = useState<MediaItem | null>(null);
   const [visualsOpen, setVisualsOpen] = useState(false);
   const [topics, setTopics] = useState<string[]>([]);
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const embedded = replyTo ?? quotePost;
+  const embedded = (hideEmbeddedReply ? null : replyTo) ?? quotePost;
 
   const segmentRefs = useRef<Array<HTMLTextAreaElement | null>>([]);
   const focusNext = useRef<number | null>(null);
@@ -220,7 +224,8 @@ export function Composer({
   const hasBody = segments.some((segment) => segment.text.trim().length > 0);
   const overflowing = segments.some((segment) => measure(segment.text) > LIMIT);
   const hasAttachment = chart !== null || (code !== null && code.code.trim().length > 0);
-  const canSubmit = !submitting && hasBody && !overflowing && pollError === null;
+  const canSubmit =
+    !submitting && (hasBody || hasAttachment || quotePost !== null) && !overflowing && pollError === null;
   const expanded =
     mode === 'modal' ||
     focused ||
@@ -265,6 +270,7 @@ export function Composer({
     setSegments([newSegment()]);
     setActiveIndex(0);
     setPoll(null);
+    setPollTouched(false);
     setCode(null);
     setChart(null);
     setTopics([]);
@@ -273,6 +279,7 @@ export function Composer({
   };
 
   const submit = async (): Promise<void> => {
+    if (poll && pollError) setPollTouched(true);
     if (!canSubmit) return;
     setSubmitting(true);
     setError(null);
@@ -322,7 +329,7 @@ export function Composer({
     }
   };
 
-  const onTextareaKeyDown = (event: ReactKeyboardEvent<HTMLTextAreaElement>): void => {
+  const onContainerKeyDown = (event: ReactKeyboardEvent<HTMLDivElement>): void => {
     if ((event.metaKey || event.ctrlKey) && event.key === 'Enter') {
       event.preventDefault();
       void submit();
@@ -332,6 +339,10 @@ export function Composer({
       event.preventDefault();
       onCancel();
     }
+  };
+
+  const onTextareaKeyDown = (_event: ReactKeyboardEvent<HTMLTextAreaElement>): void => {
+    // Handled by onContainerKeyDown so Cmd/Ctrl+Enter works from poll & code inputs too.
   };
 
   const onContainerClick = (event: ReactMouseEvent<HTMLDivElement>): void => {
@@ -357,6 +368,7 @@ export function Composer({
   };
 
   const updateOption = (index: number, value: string): void => {
+    setPollTouched(true);
     setPoll((prev) =>
       prev
         ? {
@@ -378,6 +390,7 @@ export function Composer({
         mode === 'modal' ? 'px-4 pt-3 pb-4' : 'border-b border-hairline px-4 py-3',
       )}
       onClick={onContainerClick}
+      onKeyDown={onContainerKeyDown}
     >
       {replyTo && (
         <p className="mb-2 pl-[52px] text-sm text-ink-secondary">
@@ -482,7 +495,7 @@ export function Composer({
                   aria-pressed={on}
                   onClick={() => toggleTopic(topic.slug)}
                   className={cx(
-                    'h-7 rounded-pill border px-2.5 text-2xs font-semibold transition-colors',
+                    'h-8 rounded-pill border px-3 text-2xs font-semibold transition-colors',
                     on
                       ? 'border-transparent bg-brand-tint text-brand-ink'
                       : 'border-hairline text-ink-secondary hover:bg-wash',
@@ -508,7 +521,7 @@ export function Composer({
                       prev ? { ...prev, hours: Number(event.target.value) } : prev,
                     )
                   }
-                  className="h-7 rounded-pill border border-hairline-strong bg-canvas px-2 text-2xs font-semibold text-ink"
+                  className="h-8 rounded-pill border border-hairline-strong bg-canvas px-2.5 text-2xs font-semibold text-ink"
                 >
                   {DURATIONS.map((duration) => (
                     <option key={duration.hours} value={duration.hours}>
@@ -518,9 +531,12 @@ export function Composer({
                 </select>
                 <button
                   type="button"
-                  onClick={() => setPoll(null)}
+                  onClick={() => {
+                    setPoll(null);
+                    setPollTouched(false);
+                  }}
                   aria-label="Remove poll"
-                  className="grid size-7 place-items-center rounded-full text-ink-secondary transition-colors hover:bg-wash hover:text-danger-ink"
+                  className="grid size-8 place-items-center rounded-full text-ink-secondary transition-colors hover:bg-wash hover:text-danger-ink"
                 >
                   <TrashIcon size={14} />
                 </button>
@@ -556,16 +572,18 @@ export function Composer({
               <button
                 type="button"
                 onClick={addOption}
-                className="mt-2 text-sm font-semibold text-brand-ink hover:underline"
+                className="mt-2 inline-flex min-h-[36px] items-center rounded px-1 text-sm font-semibold text-brand-ink hover:underline"
               >
                 Add option
               </button>
             )}
 
-            {pollError ? (
-              <p className="mt-2 text-xs text-danger-ink">{pollError}</p>
+            {pollError && pollTouched ? (
+              <p className="mt-1.5 text-xs text-danger-ink">{pollError}</p>
+            ) : pollError ? (
+              <p className="mt-1.5 text-2xs text-ink-secondary">Enter at least 2 options</p>
             ) : (
-              <p className="mt-2 text-2xs tabular-nums text-ink-tertiary">
+              <p className="mt-1.5 text-2xs tabular-nums text-ink-tertiary">
                 {poll.options.filter((option) => option.trim()).length}/{MAX_OPTIONS} options
               </p>
             )}
@@ -696,7 +714,10 @@ export function Composer({
             <ToolButton
               label={poll ? 'Remove poll' : 'Add a poll'}
               active={poll !== null}
-              onClick={() => setPoll((prev) => (prev ? null : { options: ['', ''], hours: 24 }))}
+              onClick={() => {
+                setPollTouched(false);
+                setPoll((prev) => (prev ? null : { options: ['', ''], hours: 24 }));
+              }}
             >
               <PollIcon size={20} />
             </ToolButton>
@@ -795,7 +816,7 @@ function ToolButton({
       aria-pressed={active}
       title={label}
       className={cx(
-        'grid size-[34px] place-items-center rounded-full transition-colors',
+        'grid size-9 place-items-center rounded-full transition-colors',
         active ? 'bg-brand-tint text-brand' : 'text-brand hover:bg-brand-tint',
       )}
     >
@@ -845,6 +866,9 @@ function CharRing({ used, remaining }: { used: number; remaining: number }) {
   );
 }
 
+const SUPPORTS_FIELD_SIZING =
+  typeof CSS !== 'undefined' && typeof CSS.supports === 'function' && CSS.supports('field-sizing', 'content');
+
 function AutoTextarea({
   value,
   onChange,
@@ -869,6 +893,7 @@ function AutoTextarea({
   const localRef = useRef<HTMLTextAreaElement | null>(null);
 
   useLayoutEffect(() => {
+    if (SUPPORTS_FIELD_SIZING) return;
     const node = localRef.current;
     if (!node) return;
     node.style.height = 'auto';
@@ -881,6 +906,7 @@ function AutoTextarea({
         localRef.current = node;
         onElement?.(node);
       }}
+      data-autofocus={autoFocus ? '' : undefined}
       value={value}
       onChange={(event) => onChange(event.target.value)}
       onFocus={onFocus}
@@ -889,6 +915,11 @@ function AutoTextarea({
       aria-label={ariaLabel}
       autoFocus={autoFocus}
       rows={1}
+      style={
+        SUPPORTS_FIELD_SIZING
+          ? ({ fieldSizing: 'content', maxHeight } as CSSProperties)
+          : { maxHeight }
+      }
       className="min-h-12 w-full resize-none border-0 bg-transparent p-0 text-xl leading-7 text-ink outline-none placeholder:text-ink-tertiary"
     />
   );

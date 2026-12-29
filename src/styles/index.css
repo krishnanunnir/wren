@@ -4,10 +4,48 @@
    There is no dark theme and no colour-scheme media query anywhere.
    ========================================================================= */
 
-/* Self-hosted variable fonts. font-display: swap, no network dependency. */
-@import "@fontsource-variable/inter";
-@import "@fontsource-variable/instrument-sans";
-@import "@fontsource-variable/jetbrains-mono";
+/* Self-hosted variable fonts (Latin + Latin-Ext subsets only; skips 9 unused
+   Cyrillic/Greek/Vietnamese font files). font-display: swap, zero network deps. */
+@font-face {
+  font-family: "Inter";
+  font-style: normal;
+  font-display: swap;
+  font-weight: 100 900;
+  src: url("@fontsource-variable/inter/files/inter-latin-wght-normal.woff2") format("woff2-variations");
+  unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD;
+}
+@font-face {
+  font-family: "Inter";
+  font-style: normal;
+  font-display: swap;
+  font-weight: 100 900;
+  src: url("@fontsource-variable/inter/files/inter-latin-ext-wght-normal.woff2") format("woff2-variations");
+  unicode-range: U+0100-02BA, U+02BD-02C5, U+02C7-02CC, U+02CE-02D7, U+02DD-02FF, U+0304, U+0308, U+0329, U+1D00-1DBF, U+1E00-1E9F, U+1EF2-1EFF, U+2020, U+20A0-20AB, U+20AD-20C4, U+2113, U+2C60-2C7F, U+A720-A7FF;
+}
+@font-face {
+  font-family: "Instrument Sans";
+  font-style: normal;
+  font-display: swap;
+  font-weight: 400 700;
+  src: url("@fontsource-variable/instrument-sans/files/instrument-sans-latin-wght-normal.woff2") format("woff2-variations");
+  unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD;
+}
+@font-face {
+  font-family: "Instrument Sans";
+  font-style: normal;
+  font-display: swap;
+  font-weight: 400 700;
+  src: url("@fontsource-variable/instrument-sans/files/instrument-sans-latin-ext-wght-normal.woff2") format("woff2-variations");
+  unicode-range: U+0100-02BA, U+02BD-02C5, U+02C7-02CC, U+02CE-02D7, U+02DD-02FF, U+0304, U+0308, U+0329, U+1D00-1DBF, U+1E00-1E9F, U+1EF2-1EFF, U+2020, U+20A0-20AB, U+20AD-20C0, U+2113, U+2C60-2C7F, U+A720-A7FF;
+}
+@font-face {
+  font-family: "JetBrains Mono";
+  font-style: normal;
+  font-display: swap;
+  font-weight: 100 800;
+  src: url("@fontsource-variable/jetbrains-mono/files/jetbrains-mono-latin-wght-normal.woff2") format("woff2-variations");
+  unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD;
+}
 
 @import "tailwindcss";
 @import "./tokens.css";
@@ -90,6 +128,13 @@
     text-wrap: pretty;
   }
 
+  a,
+  button,
+  [role="button"],
+  [role="tab"] {
+    touch-action: manipulation;
+  }
+
   a {
     color: inherit;
     text-decoration: none;
@@ -165,11 +210,18 @@
     max-width: var(--measure);
   }
 
+  /* Skip off-screen style/layout/paint for long timelines while preserving scroll height. */
+  [data-feed-item] {
+    content-visibility: auto;
+    contain-intrinsic-size: auto 220px;
+  }
+
   /* ---------- action cluster (§9.2) ---------- */
   .act {
     display: inline-flex;
     align-items: center;
     gap: 4px;
+    min-width: 0;
     height: 34px;
     padding-inline: 8px;
     border: 0;
@@ -186,6 +238,21 @@
       color var(--dur-2) var(--ease-out),
       background-color var(--dur-2) var(--ease-out),
       transform var(--dur-1) var(--ease-out);
+  }
+  @media (max-width: 480px) {
+    .act {
+      gap: 2px;
+      padding-inline: 4px;
+      font-size: 0.75rem;
+    }
+    .act__icon,
+    .act__glyph {
+      width: 18px;
+      height: 18px;
+    }
+    .act__count {
+      min-width: 0;
+    }
   }
   .act:hover {
     background: color-mix(in oklab, var(--act-hue, var(--color-brand)) 10%, transparent);
@@ -347,17 +414,20 @@
   .poll__option {
     position: relative;
     display: flex;
+    width: 100%;
     align-items: center;
     justify-content: space-between;
-    height: 40px;
-    padding-inline: 12px;
+    gap: 8px;
+    min-height: 40px;
+    padding: 8px 12px;
     overflow: hidden;
     border: 0;
     border-radius: var(--radius-sm);
     background: var(--color-poll-track);
     font-family: var(--font-sans);
     font-size: 0.9375rem;
-    line-height: 1;
+    line-height: 1.25;
+    text-align: left;
     color: var(--color-ink);
     cursor: pointer;
   }
@@ -371,14 +441,16 @@
     position: absolute;
     inset-block: 0;
     left: 0;
-    width: var(--p, 0%);
+    width: 100%;
     background: var(--color-poll-fill);
     z-index: 0;
-    transition: width var(--dur-5) var(--ease-spring-soft);
+    transform-origin: left center;
+    transform: scaleX(0);
+    transition: transform var(--dur-5) var(--ease-spring-soft);
     transition-delay: calc(var(--i, 0) * 40ms);
   }
   .poll[data-revealed="true"] .poll__bar {
-    width: var(--w, 0%);
+    transform: scaleX(var(--p, 0));
   }
   .poll__label,
   .poll__pct {
@@ -523,16 +595,17 @@
   }
   .media__alt {
     position: absolute;
-    left: 8px;
-    bottom: 8px;
+    right: 8px;
+    top: 8px;
     padding: 2px 6px;
     border-radius: var(--radius-xs);
-    background: rgb(15 20 25 / 0.75);
+    background: rgb(15 20 25 / 0.72);
     color: #ffffff;
     font-size: 0.75rem;
     font-weight: 600;
     line-height: 1.33;
     letter-spacing: 0;
+    pointer-events: none;
   }
 
   /* ---------- code card (§5.8) ---------- */

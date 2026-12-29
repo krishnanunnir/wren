@@ -92,8 +92,15 @@ export function ActionBar({
     stop(event);
     const rect = repostTriggerRef.current?.getBoundingClientRect();
     if (!rect) return;
+    const menuHeight = 100;
+    const bottomReserve = window.innerWidth < 768 ? 72 : 12;
+    const maxBottom = window.innerHeight - bottomReserve;
+    const top =
+      rect.bottom + 6 + menuHeight > maxBottom
+        ? Math.max(8, rect.top - menuHeight - 6)
+        : rect.bottom + 6;
     setMenuPosition({
-      top: rect.bottom + 6,
+      top,
       left: Math.max(8, Math.min(rect.left, window.innerWidth - MENU_WIDTH - 8)),
     });
   };
@@ -133,7 +140,7 @@ export function ActionBar({
     <footer
       role="group"
       aria-label="Post actions"
-      className={`mt-3 -ml-2 flex items-center justify-between gap-1 ${
+      className={`mt-3 -ml-1 flex w-full min-w-0 items-center justify-between gap-0.5 sm:-ml-2 sm:gap-1 ${
         variant === 'detail' ? 'max-w-none' : 'max-w-[425px]'
       }`}
       onClick={stop}
@@ -192,12 +199,16 @@ export function ActionBar({
       >
         <span className="act__glyph">
           <HeartIcon className="act__icon" size={20} filled={liked} />
-          <span className="act__ring" aria-hidden="true" />
-          <span className="act__burst" aria-hidden="true">
-            {BURST_ANGLES.map((angle) => (
-              <i key={angle} style={particleStyle(angle)} />
-            ))}
-          </span>
+          {bursting && (
+            <>
+              <span className="act__ring" aria-hidden="true" />
+              <span className="act__burst" aria-hidden="true">
+                {BURST_ANGLES.map((angle) => (
+                  <i key={angle} style={particleStyle(angle)} />
+                ))}
+              </span>
+            </>
+          )}
         </span>
         {likes > 0 && (
           <span className="act__count">

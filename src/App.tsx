@@ -1,8 +1,9 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { lazy, startTransition, Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { ReactNode } from 'react';
 import type {
   AlgorithmProfile,
   AuthSession,
+  BootstrapResponse,
   CreatePostRequest,
   FeedResponse,
   FeedTab,
@@ -18,24 +19,71 @@ import type {
 } from '../shared/types';
 import { TOPIC_MAP } from '../shared/topics';
 import { api } from './lib/api';
+import {
+  invalidateCache,
+  loadBookmarksView,
+  loadExploreView,
+  loadNotificationsView,
+  loadProfileView,
+  loadSearchView,
+  loadShortcutsModal,
+  loadThreadView,
+  setCached,
+  warmIdleRoutes,
+} from './lib/cache';
 import { Composer } from './components/Composer';
 import { LeftNav } from './components/LeftNav';
 import { Modal } from './components/Modal';
 import { RightRail } from './components/RightRail';
-import { ShortcutsModal } from './components/ShortcutsModal';
-import { SignInView } from './components/SignInView';
 import { ToastStack } from './components/Toast';
 import type { ToastItem } from './components/Toast';
-import { BellIcon, BookmarkIcon, HomeIcon, SearchIcon, UserIcon } from './components/Icons';
 import { useKeyboardShortcuts } from './hooks/useKeyboardShortcuts';
-import { BookmarksView } from './views/BookmarksView';
-import { ExploreView } from './views/ExploreView';
 import { HomeView } from './views/HomeView';
 import type { PostActions, PostOverride } from './views/HomeView';
-import { NotificationsView } from './views/NotificationsView';
-import { ProfileView } from './views/ProfileView';
-import { SearchView } from './views/SearchView';
-import { ThreadView } from './views/ThreadView';
+
+const BookmarksView = lazy(() => loadBookmarksView().then((m) => ({ default: m.BookmarksView })));
+const ExploreView = lazy(() => loadExploreView().then((m) => ({ default: m.ExploreView })));
+const NotificationsView = lazy(() =>
+  loadNotificationsView().then((m) => ({ default: m.NotificationsView })),
+);
+const ProfileView = lazy(() => loadProfileView().then((m) => ({ default: m.ProfileView })));
+const SearchView = lazy(() => loadSearchView().then((m) => ({ default: m.SearchView })));
+const ThreadView = lazy(() => loadThreadView().then((m) => ({ default: m.ThreadView })));
+const ShortcutsModal = lazy(() =>
+  loadShortcutsModal().then((m) => ({ default: m.ShortcutsModal })),
+);
+const SignInView = lazy(() =>
+  import('./components/SignInView').then((m) => ({ default: m.SignInView })),
+);
+
+declare global {
+  interface Window {
+    __WREN_BOOTSTRAP__?: BootstrapResponse;
+  }
+}
+
+function consumeInlineBootstrap(): BootstrapResponse | null {
+  if (typeof window === 'undefined') return null;
+  let data: BootstrapResponse | null = null;
+  if (window.__WREN_BOOTSTRAP__) {
+    data = window.__WREN_BOOTSTRAP__;
+    delete window.__WREN_BOOTSTRAP__;
+  } else {
+    const tag = document.getElementById('__wren_bootstrap');
+    if (tag?.textContent) {
+      try {
+        data = JSON.parse(tag.textContent) as BootstrapResponse;
+      } catch {
+        data = null;
+      }
+      tag.remove();
+    }
+  }
+  if (!data) return null;
+  if (data.feed) setCached(`feed:${data.feed.tab}`, data.feed);
+  if (data.explore) setCached('explore', data.explore);
+  return data;
+}
 
 type Route =
   | { name: 'home'; tab: FeedTab }
@@ -95,19 +143,25 @@ function topicName(post: Post): string {
 }
 
 export default function App() {
+  const inlineBootRef = useRef<BootstrapResponse | null | undefined>(undefined);
+  if (inlineBootRef.current === undefined) {
+    inlineBootRef.current = consumeInlineBootstrap();
+  }
+  const inlineBoot = inlineBootRef.current;
+
   const [route, setRoute] = useState<Route>(parseRoute);
-  const [authSession, setAuthSession] = useState<AuthSession | null>(null);
+  const [authSession, setAuthSession] = useState<AuthSession | null>(() => inlineBoot?.session ?? null);
   const [authError, setAuthError] = useState<string | null>(() => {
     const params = new URLSearchParams(window.location.search);
     return params.get('auth_error');
   });
-  const [currentUser, setCurrentUser] = useState<User | null>(null);
-  const [initialFeed, setInitialFeed] = useState<FeedResponse | null>(null);
-  const [profile, setProfile] = useState<AlgorithmProfile | null>(null);
-  const [trends, setTrends] = useState<TrendItem[]>([]);
-  const [whoToFollow, setWhoToFollow] = useState<User[]>([]);
-  const [unreadCount, setUnreadCount] = useState(0);
-  const [simEnabled, setSimEnabled] = useState(true);
+  const [currentUser, setCurrentUser] = useState<User | null>(() => inlineBoot?.session.user ?? null);
+  const [initialFeed, setInitialFeed] = useState<FeedResponse | null>(() => inlineBoot?.feed ?? null);
+  const [, setProfile] = useState<AlgorithmProfile | null>(() => inlineBoot?.profile ?? null);
+  const [trends, setTrends] = useState<TrendItem[]>(() => inlineBoot?.explore?.trends ?? []);
+  const [whoToFollow, setWhoToFollow] = useState<User[]>(() => inlineBoot?.whoToFollow ?? []);
+  const [unreadCount, setUnreadCount] = useState(() => inlineBoot?.unreadCount ?? 0);
+  const [simEnabled, setSimEnabled] = useState(() => inlineBoot?.profile?.settings.simEnabled ?? true);
   const [bootError, setBootError] = useState<string | null>(null);
   const [overrides, setOverrides] = useState<Map<Id, PostOverride>>(() => new Map());
   const [toasts, setToasts] = useState<ToastItem[]>([]);
@@ -123,6 +177,7 @@ export default function App() {
   const tabRef = useRef<FeedTab>('for_you');
   const noticeRef = useRef<Notification[]>([]);
   const postCache = useRef(new Map<Id, Post>());
+  const hadInlineBootRef = useRef(Boolean(inlineBoot));
 
   const activeTab: FeedTab = route.name === 'home' ? route.tab : 'for_you';
   tabRef.current = activeTab;
@@ -146,10 +201,17 @@ export default function App() {
     const target = path.startsWith('/') ? path : `/${path}`;
     const current = `${window.location.pathname}${window.location.search}`;
     if (current === target) return;
+    const prevPath = window.location.pathname.replace(/\/+$/, '') || '/';
+    // Save Home scroll position BEFORE scrolling to top (avoids saving 0 on unmount).
+    if (prevPath === '/' || prevPath === '/home') {
+      window.sessionStorage.setItem(`wren:scroll:${tabRef.current}`, String(window.scrollY));
+    }
     const samePage = window.location.pathname === target.split('?')[0];
     if (options?.replace) window.history.replaceState({}, '', target);
     else window.history.pushState({}, '', target);
-    setRoute(parseRoute());
+    startTransition(() => {
+      setRoute(parseRoute());
+    });
     if (!samePage && !options?.replace) window.scrollTo({ top: 0 });
   }, []);
 
@@ -157,6 +219,14 @@ export default function App() {
     if (window.history.length > 1) window.history.back();
     else navigate('/home');
   }, [navigate]);
+
+  useEffect(() => {
+    const path = window.location.pathname.replace(/\/+$/, '') || '/';
+    if (path === '/algorithm' || path === '/lab') {
+      window.history.replaceState({}, '', '/home');
+      setRoute({ name: 'home', tab: 'for_you' });
+    }
+  }, []);
 
   useEffect(() => {
     const onPop = () => setRoute(parseRoute());
@@ -186,6 +256,8 @@ export default function App() {
 
       setCurrentUser(data.session.user);
       setInitialFeed(data.feed);
+      if (data.feed) setCached(`feed:${data.feed.tab}`, data.feed);
+      if (data.explore) setCached('explore', data.explore);
       setTrends(data.explore?.trends ?? []);
       setWhoToFollow(data.whoToFollow);
       setProfile(data.profile);
@@ -202,6 +274,7 @@ export default function App() {
     } catch {
       // clear client state regardless
     }
+    invalidateCache();
     pendingRef.current = { for_you: [], following: [] };
     noticeRef.current = [];
     setPendingCounts({ for_you: 0, following: 0 });
@@ -213,6 +286,16 @@ export default function App() {
   }, [boot]);
 
   useEffect(() => {
+    if (hadInlineBootRef.current) {
+      hadInlineBootRef.current = false;
+      if (inlineBootRef.current?.session.user && window.location.search.includes('auth_error=')) {
+        const url = new URL(window.location.href);
+        url.searchParams.delete('auth_error');
+        window.history.replaceState({}, '', `${url.pathname}${url.search}`);
+        setAuthError(null);
+      }
+      return;
+    }
     void boot();
   }, [boot]);
 
@@ -225,43 +308,53 @@ export default function App() {
     return buffered;
   }, []);
 
-  // ---------- SSE ----------
+  // ---------- SSE (deferred past first paint so critical assets never contend) ----------
   useEffect(() => {
     if (!currentUser) return;
-    const handleEvent = (event: SSEEvent): void => {
-      switch (event.type) {
-        case 'hello':
-          setSimEnabled(event.simEnabled);
-          break;
-        case 'post:new': {
-          const tab = event.tab;
-          const list = pendingRef.current[tab];
-          if (list.some((post) => post.id === event.post.id)) break;
-          const next = [event.post, ...list].slice(0, 100);
-          pendingRef.current[tab] = next;
-          setPendingCounts((prev) => ({ ...prev, [tab]: next.length }));
-          break;
+    warmIdleRoutes();
+    const meId = currentUser.id;
+    let disconnect: (() => void) | null = null;
+    const start = () => {
+      disconnect = api.connectSSE((event: SSEEvent): void => {
+        switch (event.type) {
+          case 'hello':
+            setSimEnabled(event.simEnabled);
+            break;
+          case 'post:new': {
+            if (event.post.author.id === meId) break;
+            const tab = event.tab;
+            const list = pendingRef.current[tab];
+            if (list.some((post) => post.id === event.post.id)) break;
+            const next = [event.post, ...list].slice(0, 100);
+            pendingRef.current[tab] = next;
+            setPendingCounts((prev) => ({ ...prev, [tab]: next.length }));
+            break;
+          }
+          case 'engagement':
+            setOverrides((prev) => withOverride(prev, event.postId, { counts: event.counts }));
+            break;
+          case 'notification':
+            noticeRef.current = [event.notification, ...noticeRef.current].slice(0, 20);
+            setLiveNotifications(noticeRef.current);
+            if (!event.notification.read) setUnreadCount((count) => count + 1);
+            break;
+          case 'profile':
+            setProfile(event.profile);
+            setSimEnabled(event.profile.settings.simEnabled);
+            break;
+          case 'sim':
+            setSimEnabled(event.enabled);
+            break;
+          default:
+            break;
         }
-        case 'engagement':
-          setOverrides((prev) => withOverride(prev, event.postId, { counts: event.counts }));
-          break;
-        case 'notification':
-          noticeRef.current = [event.notification, ...noticeRef.current].slice(0, 20);
-          setLiveNotifications(noticeRef.current);
-          if (!event.notification.read) setUnreadCount((count) => count + 1);
-          break;
-        case 'profile':
-          setProfile(event.profile);
-          setSimEnabled(event.profile.settings.simEnabled);
-          break;
-        case 'sim':
-          setSimEnabled(event.enabled);
-          break;
-        default:
-          break;
-      }
+      });
     };
-    return api.connectSSE(handleEvent);
+    const timer = window.setTimeout(start, 100);
+    return () => {
+      window.clearTimeout(timer);
+      disconnect?.();
+    };
   }, [currentUser]);
 
   // ---------- composer ----------
@@ -275,19 +368,24 @@ export default function App() {
 
   const createPost = useCallback(async (request: CreatePostRequest): Promise<Post[]> => {
     const response = await api.createPost(request);
+    invalidateCache('feed:');
+    invalidateCache('profile:');
+    invalidateCache('explore');
+    if (request.replyToId) invalidateCache(`thread:${request.replyToId}`);
     return response.posts;
   }, []);
 
   // ---------- engagement ----------
   const toggleEngagement = useCallback(
-    (post: Post, kind: 'like' | 'repost' | 'bookmark') => {
+    (post: Post, kind: 'like' | 'repost' | 'bookmark', explicitOn?: boolean) => {
       const viewerKey = kind === 'like' ? 'liked' : kind === 'repost' ? 'reposted' : 'bookmarked';
       const countKey = kind === 'like' ? 'likes' : kind === 'repost' ? 'reposts' : 'bookmarks';
-      const on = !post.viewer[viewerKey];
+      const on = explicitOn ?? !post.viewer[viewerKey];
+      const delta = on === post.viewer[viewerKey] ? 0 : on ? 1 : -1;
       const nextViewer: ViewerState = { ...post.viewer, [viewerKey]: on };
       const nextCounts: PostCounts = {
         ...post.counts,
-        [countKey]: Math.max(0, post.counts[countKey] + (on ? 1 : -1)),
+        [countKey]: Math.max(0, post.counts[countKey] + delta),
       };
 
       setOverrides((prev) => withOverride(prev, post.id, { counts: nextCounts, viewer: nextViewer }));
@@ -373,27 +471,46 @@ export default function App() {
   );
 
   const sendSignal = useCallback(
-    async (signal: SignalEvent, message?: string) => {
+    async (signal: SignalEvent, message?: string, action?: ToastAction) => {
       try {
         const response = await api.sendSignals([signal]);
         if (response?.profile) setProfile(response.profile);
       } catch {
         // Signals are best effort; the UI must not fail because of them.
       }
-      if (message) pushToast(message);
+      if (message) pushToast(message, action);
     },
     [pushToast],
   );
 
   const follow = useCallback(
     async (handle: string) => {
+      let prevState: boolean | undefined;
+      setWhoToFollow((prev) =>
+        prev.map((user) => {
+          if (user.handle !== handle) return user;
+          prevState = Boolean(user.isFollowing);
+          return { ...user, isFollowing: !prevState };
+        }),
+      );
       try {
         const result = await api.toggleFollow(handle);
+        const isFollowing = result.viewer?.isFollowing ?? Boolean(result.user?.isFollowing);
         setWhoToFollow((prev) =>
-          prev.map((user) => (user.handle === result.user.handle ? result.user : user)),
+          prev.map((user) =>
+            user.handle === handle
+              ? { ...(result.user ?? user), isFollowing }
+              : user,
+          ),
         );
-        pushToast(result.viewer.isFollowing ? `Following @${handle}.` : `Unfollowed @${handle}.`);
+        invalidateCache(`profile:${handle}`);
+        pushToast(isFollowing ? `Following @${handle}.` : `Unfollowed @${handle}.`);
       } catch {
+        if (prevState !== undefined) {
+          setWhoToFollow((prev) =>
+            prev.map((user) => (user.handle === handle ? { ...user, isFollowing: prevState } : user)),
+          );
+        }
         pushToast('Could not update that follow.');
       }
     },
@@ -425,7 +542,7 @@ export default function App() {
       quote: (post) => openComposer({ quote: post }),
       like: (post) => toggleEngagement(post, 'like'),
       repost: (post) => toggleEngagement(post, 'repost'),
-      bookmark: (post) => toggleEngagement(post, 'bookmark'),
+      bookmark: (post, on) => toggleEngagement(post, 'bookmark', on),
       vote,
       remove: (post) => {
         setOverrides((prev) => withOverride(prev, post.id, { deleted: true }));
@@ -455,9 +572,25 @@ export default function App() {
         );
       },
       muteTopic: (post) => {
+        const slug = post.topics[0];
+        const label = topicName(post);
         void sendSignal(
           { type: 'mute_topic', postId: post.id, topics: post.topics },
-          `Muted ${topicName(post)}. Unmute it in Algorithm Studio.`,
+          `Muted ${label}.`,
+          slug
+            ? {
+                label: 'Undo',
+                onClick: () => {
+                  void api
+                    .unmuteTopic(slug)
+                    .then((updated) => {
+                      setProfile(updated);
+                      pushToast(`Unmuted ${label}.`);
+                    })
+                    .catch(() => pushToast(`Could not unmute ${label}.`));
+                },
+              }
+            : undefined,
         );
       },
       follow: (handle) => void follow(handle),
@@ -511,7 +644,15 @@ export default function App() {
       if (post) actions.bookmark(post);
     },
     onCompose: () => openComposer(),
-    onSearch: () => navigate('/search'),
+    onSearch: () => {
+      const railInput = document.querySelector<HTMLInputElement>('[data-rail-search]');
+      if (railInput && railInput.offsetParent !== null) {
+        railInput.focus();
+        railInput.select();
+        return;
+      }
+      navigate('/search');
+    },
     onHelp: () => setShortcutsOpen(true),
     onEscape: () => {
       setShortcutsOpen(false);
@@ -570,11 +711,13 @@ export default function App() {
     if (authSession && !authSession.user) {
       const nextPath = `${window.location.pathname}${window.location.search.replace(/([?&])auth_error=[^&]*&?/, '$1').replace(/[?&]$/, '')}` || '/home';
       return (
-        <SignInView
-          googleEnabled={authSession.googleEnabled}
-          authError={authError}
-          nextPath={nextPath === '/' ? '/home' : nextPath}
-        />
+        <Suspense fallback={<div className="min-h-dvh bg-white" />}>
+          <SignInView
+            googleEnabled={authSession.googleEnabled}
+            authError={authError}
+            nextPath={nextPath === '/' ? '/home' : nextPath}
+          />
+        </Suspense>
       );
     }
     return (
@@ -678,9 +821,12 @@ export default function App() {
         <SearchView
           currentUser={currentUser}
           query={route.query}
-          onQueryChange={(query) =>
-            navigate(query ? `/search?q=${encodeURIComponent(query)}` : '/search', { replace: true })
-          }
+          onQueryChange={(query) => {
+            const nextUrl = query ? `/search?q=${encodeURIComponent(query)}` : '/search';
+            if (`${window.location.pathname}${window.location.search}` !== nextUrl) {
+              window.history.replaceState({}, '', nextUrl);
+            }
+          }}
           overrides={overrides}
           actions={actions}
           onNavigate={navigate}
@@ -692,17 +838,20 @@ export default function App() {
     default:
       content = (
         <div className="px-6 py-16 text-center">
-          <p className="font-display text-[20px] font-bold text-[var(--color-ink)]">
+          <h1 className="font-display text-[20px] font-bold text-[var(--color-ink)]">
             This page does not exist
-          </p>
+          </h1>
           <p className="mt-1 text-[14px] text-[var(--color-ink-secondary)]">{route.path}</p>
-          <button
-            type="button"
-            onClick={() => navigate('/home')}
-            className="mt-4 rounded-full bg-[var(--color-brand-solid)] px-4 py-2 text-[14px] font-semibold text-white hover:bg-[var(--color-brand-solid-hover)]"
+          <a
+            href="/home"
+            onClick={(event) => {
+              event.preventDefault();
+              navigate('/home');
+            }}
+            className="mt-4 inline-flex min-h-[40px] items-center justify-center rounded-full bg-[var(--color-brand-solid)] px-5 py-2 text-[14px] font-semibold text-white hover:bg-[var(--color-brand-solid-hover)]"
           >
             Back to Home
-          </button>
+          </a>
         </div>
       );
   }
@@ -729,21 +878,29 @@ export default function App() {
         />
 
         <main className="min-h-dvh w-full min-w-0 max-w-[600px] bg-white pb-16 md:border-x md:border-[var(--color-hairline)] md:pb-0">
-          {content}
+          <Suspense
+            fallback={
+              <div className="space-y-3 px-4 py-6" aria-hidden="true">
+                <div className="h-4 w-32 rounded bg-[var(--color-sunken)]" />
+                <div className="h-3 w-full rounded bg-[var(--color-soft)]" />
+                <div className="h-3 w-4/5 rounded bg-[var(--color-soft)]" />
+              </div>
+            }
+          >
+            {content}
+          </Suspense>
         </main>
 
         <RightRail
           trends={trends}
           whoToFollow={whoToFollow}
-          profile={profile}
-          simEnabled={simEnabled}
           initialSearchQuery={route.name === 'search' ? route.query : ''}
+          hideSearch={route.name === 'search' || route.name === 'explore'}
+          hideTrends={route.name === 'explore'}
           onSearch={(query) => navigate(`/search?q=${encodeURIComponent(query)}`)}
           onNavigateTopic={(topic) => navigate(`/explore?topic=${encodeURIComponent(topic)}`)}
           onNavigateProfile={(handle) => navigate(`/u/${handle}`)}
           onToggleFollow={(user) => void follow(user.handle)}
-          onOpenLab={() => navigate('/algorithm')}
-          onToggleSim={() => void toggleSim()}
         />
       </div>
 
@@ -760,7 +917,11 @@ export default function App() {
         />
       </Modal>
 
-      <ShortcutsModal open={shortcutsOpen} onClose={() => setShortcutsOpen(false)} />
+      {shortcutsOpen ? (
+        <Suspense fallback={null}>
+          <ShortcutsModal open={shortcutsOpen} onClose={() => setShortcutsOpen(false)} />
+        </Suspense>
+      ) : null}
 
       <ToastStack toasts={toasts} onDismiss={dismissToast} />
 

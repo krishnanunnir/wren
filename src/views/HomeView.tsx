@@ -1,6 +1,5 @@
-import { memo, useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import type { ReactNode } from 'react';
-import { flushSync } from 'react-dom';
 import type {
   CreatePostRequest,
   FeedResponse,
@@ -15,11 +14,11 @@ import type {
 } from '../../shared/types';
 import { TOPIC_MAP } from '../../shared/topics';
 import { api } from '../lib/api';
-import { formatCompact } from '../lib/format';
+import { fetchSWR, getCached, prefetchFeed, setCached } from '../lib/cache';
 import { Composer } from '../components/Composer';
 import { NewPostsPill } from '../components/NewPostsPill';
 import { PostCard } from '../components/PostCard';
-import { SlidersIcon, SparklesIcon } from '../components/Icons';
+import { SparklesIcon } from '../components/Icons';
 
 export interface PostOverride {
   counts?: PostCounts;
@@ -35,7 +34,7 @@ export interface PostActions {
   quote: (post: Post) => void;
   like: (post: Post) => void;
   repost: (post: Post) => void;
-  bookmark: (post: Post) => void;
+  bookmark: (post: Post, on?: boolean) => void;
   vote: (post: Post, optionId: Id) => void;
   remove: (post: Post) => void;
   notInterested: (post: Post) => void;
@@ -129,25 +128,35 @@ export const PostRow = memo(function PostRow({
     actions.track(post);
   }, [actions, post]);
 
+  const handleOpenThread = useCallback((target: Post) => actions.open(target.id), [actions]);
+  const handleOpenProfile = useCallback((user: User) => actions.author(user.handle), [actions]);
+  const handleHashtag = useCallback((tag: string) => actions.hashtag(tag), [actions]);
+  const handleToggleFollow = useCallback((user: User) => actions.follow(user.handle), [actions]);
+  const handleFeedback = useCallback(
+    (target: Post, type: import('../../shared/types').SignalType) => {
+      if (type === 'not_interested') (onHide ?? actions.notInterested)(target);
+      else if (type === 'show_more_like_this') actions.more(target);
+      else actions.muteTopic(target);
+    },
+    [actions, onHide],
+  );
+
   return (
     <PostCard
       post={post}
       compact={variant === 'reply' || variant === 'compact'}
-      onOpenThread={(target) => actions.open(target.id)}
-      onOpenProfile={(user) => actions.author(user.handle)}
-      onHashtagClick={(tag) => actions.hashtag(tag)}
+      hideThreadLink={variant === 'detail'}
+      onOpenThread={handleOpenThread}
+      onOpenProfile={handleOpenProfile}
+      onHashtagClick={handleHashtag}
       onLike={actions.like}
       onRepost={actions.repost}
       onQuote={actions.quote}
       onReply={actions.reply}
       onBookmark={actions.bookmark}
       onVote={actions.vote}
-      onFeedback={(target, type) => {
-        if (type === 'not_interested') (onHide ?? actions.notInterested)(target);
-        else if (type === 'show_more_like_this') actions.more(target);
-        else actions.muteTopic(target);
-      }}
-      onToggleFollow={(user) => actions.follow(user.handle)}
+      onFeedback={handleFeedback}
+      onToggleFollow={handleToggleFollow}
       onDelete={actions.remove}
       onOpenLab={actions.openLab}
     />
@@ -198,10 +207,10 @@ export function HomeView({
   onToast,
   onCreatePost,
 }: HomeViewProps) {
-  const [items, setItems] = useState<Post[]>(() => initialFeed?.items ?? []);
-  const [cursor, setCursor] = useState<string | null>(() => initialFeed?.nextCursor ?? null);
-  const [timing, setTiming] = useState<FeedTiming | null>(() => initialFeed?.timing ?? null);
-  const [loading, setLoading] = useState<boolean>(() => !initialFeed);
+  const cachedInitial = initialFeed ?? getCached<FeedResponse>(`feed:${tab}`);
+  const [items, setItems] = useState<Post[]>(() => cachedInitial?.items ?? []);
+  const [cursor, setCursor] = useState<string | null>(() => cachedInitial?.nextCursor ?? null);
+  const [loading, setLoading] = useState<boolean>(() => !cachedInitial);
   const [loadingMore, setLoadingMore] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [hidden, setHidden] = useState<Set<Id>>(() => new Set<Id>());
@@ -222,20 +231,22 @@ export function HomeView({
     tunedTimer.current = window.setTimeout(() => setTunedChip(null), 3000);
   }, []);
 
-  const load = useCallback(async () => {
-    setLoading(true);
-    setError(null);
-    try {
-      const res = await api.getFeed({ tab });
-      setItems(res.items);
-      setCursor(res.nextCursor);
-      setTiming(res.timing);
-    } catch {
-      setError('Could not load this feed.');
-    } finally {
-      setLoading(false);
-    }
-  }, [tab]);
+  const load = useCallback(
+    async (force = false) => {
+      if (!getCached<FeedResponse>(`feed:${tab}`)) setLoading(true);
+      setError(null);
+      try {
+        const res = await fetchSWR(`feed:${tab}`, () => api.getFeed({ tab }), { force });
+        setItems(res.items);
+        setCursor(res.nextCursor);
+      } catch {
+        if (!getCached<FeedResponse>(`feed:${tab}`)) setError('Could not load this feed.');
+      } finally {
+        setLoading(false);
+      }
+    },
+    [tab],
+  );
 
   useEffect(() => {
     if (usedInitialFeedRef.current) {
@@ -245,21 +256,15 @@ export function HomeView({
     void load();
   }, [load]);
 
-  // Restore this tab's scroll position once the first page is painted.
-  useEffect(() => {
+  // Restore this tab's scroll position synchronously before paint (zero 1-frame flash).
+  useLayoutEffect(() => {
     if (restoredRef.current || loading || !items.length) return;
     restoredRef.current = true;
     const saved = Number(window.sessionStorage.getItem(`wren:scroll:${tab}`) ?? '0');
     if (saved > 0) {
-      window.requestAnimationFrame(() => window.scrollTo({ top: saved }));
+      window.scrollTo({ top: saved });
     }
   }, [loading, items.length, tab]);
-
-  useEffect(() => {
-    return () => {
-      window.sessionStorage.setItem(`wren:scroll:${tab}`, String(window.scrollY));
-    };
-  }, [tab]);
 
   useEffect(() => {
     return () => {
@@ -275,7 +280,6 @@ export function HomeView({
       const res = await api.getFeed({ tab, cursor });
       setItems((prev) => mergeById(prev, res.items));
       setCursor(res.nextCursor);
-      setTiming(res.timing);
     } catch {
       onToast('Could not load more posts.');
     } finally {
@@ -309,36 +313,26 @@ export function HomeView({
   const flushPending = useCallback(() => {
     const fresh = takePending();
     if (!fresh.length) return;
-    const anchorId = items.find((p) => !hidden.has(p.id))?.id;
-    const anchor =
-      anchorId !== undefined
-        ? document.querySelector<HTMLElement>(`[data-post-id="${anchorId}"]`)
-        : null;
-    const before = anchor?.getBoundingClientRect().top ?? 0;
-    const beforeHeight = document.documentElement.scrollHeight;
-
-    flushSync(() => {
-      setItems((prev) => mergeById(prev, fresh));
-    });
-
-    if (anchor) {
-      const after = anchor.getBoundingClientRect().top;
-      if (after !== before) window.scrollBy(0, after - before);
-    } else {
-      const delta = document.documentElement.scrollHeight - beforeHeight;
-      if (delta > 0 && window.scrollY > 0) window.scrollBy(0, delta);
-    }
-    window.scrollTo({ top: 0, behavior: 'smooth' });
-  }, [hidden, items, takePending]);
+    setItems((prev) => mergeById(prev, fresh));
+    const reduced = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+    window.scrollTo({ top: 0, behavior: reduced ? 'auto' : 'smooth' });
+  }, [takePending]);
 
   const submitPost = useCallback(
     async (req: CreatePostRequest) => {
       const created = await onCreatePost(req);
-      if (created.length) setItems((prev) => mergeById(prev, created));
+      if (created.length) {
+        setItems((prev) => {
+          const next = mergeById(prev, created);
+          setCached(`feed:${tab}`, { tab, items: next, nextCursor: cursor });
+          return next;
+        });
+      }
       onToast('Your post is live.');
-      window.scrollTo({ top: 0, behavior: 'smooth' });
+      const reduced = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+      window.scrollTo({ top: 0, behavior: reduced ? 'auto' : 'smooth' });
     },
-    [onCreatePost, onToast],
+    [cursor, onCreatePost, onToast, tab],
   );
 
   const handleNotInterested = useCallback(
@@ -386,21 +380,57 @@ export function HomeView({
   }, [actions, handleNotInterested, hidden, merged, undoHide]);
 
   return (
-    <div>
+    <div className="pb-20 md:pb-4">
       <header
-        className="sticky top-0 z-10 flex h-[53px] items-center border-b border-[var(--color-hairline)] px-4"
+        className="sticky top-0 z-10 border-b border-[var(--color-hairline)]"
         style={{
           background: 'rgba(255, 255, 255, 0.88)',
           backdropFilter: 'blur(12px) saturate(180%)',
           WebkitBackdropFilter: 'blur(12px) saturate(180%)',
         }}
       >
-        <h1
-          className="text-[20px] font-bold text-[var(--color-ink)]"
-          style={{ fontFamily: 'var(--font-display)' }}
-        >
-          Home
-        </h1>
+        <div className="flex h-[48px] items-center px-4">
+          <h1
+            className="text-[20px] font-bold text-[var(--color-ink)]"
+            style={{ fontFamily: 'var(--font-display)' }}
+          >
+            Home
+          </h1>
+        </div>
+        <div role="tablist" aria-label="Home feed" className="flex">
+          {TAB_LABELS.map((entry) => {
+            const active = entry.id === tab;
+            return (
+              <button
+                key={entry.id}
+                type="button"
+                role="tab"
+                aria-selected={active}
+                onClick={() => onTabChange(entry.id)}
+                onMouseEnter={() => {
+                  if (!active) prefetchFeed(entry.id);
+                }}
+                onPointerDown={() => {
+                  if (!active) prefetchFeed(entry.id);
+                }}
+                className="relative flex h-[44px] flex-1 items-center justify-center transition-colors hover:bg-[var(--color-wash)]"
+              >
+                <span
+                  className={
+                    active
+                      ? 'text-[15px] font-bold text-[var(--color-ink)]'
+                      : 'text-[15px] font-medium text-[var(--color-ink-secondary)]'
+                  }
+                >
+                  {entry.label}
+                </span>
+                {active ? (
+                  <span className="absolute bottom-0 left-1/2 h-1 w-14 -translate-x-1/2 rounded-full bg-[var(--color-brand)]" />
+                ) : null}
+              </button>
+            );
+          })}
+        </div>
       </header>
 
       {tunedChip ? (

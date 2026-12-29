@@ -2,8 +2,10 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { ExploreResponse, Id, Post, TrendItem, User } from '../../shared/types';
 import { TOPIC_LIST, TOPIC_MAP } from '../../shared/topics';
 import { api } from '../lib/api';
+import { fetchSWR, getCached, prefetchExplore } from '../lib/cache';
 import { formatCompact } from '../lib/format';
-import { SearchIcon } from '../components/Icons';
+import { CloseIcon, SearchIcon } from '../components/Icons';
+import { formatTrendVelocity } from '../components/RightRail';
 import { PostRow, applyOverrides } from './HomeView';
 import type { PostActions, PostOverride } from './HomeView';
 
@@ -21,14 +23,9 @@ export interface ExploreViewProps {
   onToast: (message: string, action?: ToastAction) => void;
 }
 
-function velocityLabel(velocity: number): string {
-  if (velocity >= 5) return `${formatCompact(Math.round(velocity))}/hr`;
-  const pct = Math.round(velocity * 100);
-  return `${pct >= 0 ? '+' : ''}${pct}%`;
-}
-
 function TrendRow({ trend, onOpen }: { trend: TrendItem; onOpen: () => void }) {
   const rising = trend.velocity > 0.25;
+  const velocity = formatTrendVelocity(trend.velocity);
   return (
     <button
       type="button"
@@ -37,16 +34,21 @@ function TrendRow({ trend, onOpen }: { trend: TrendItem; onOpen: () => void }) {
     >
       <span className="min-w-0 flex-1">
         <span className="block text-[13px] leading-4 text-[var(--color-ink-secondary)]">
-          {trend.label} · Trending
+          Trending
         </span>
-        <span className="mt-0.5 line-clamp-2 block text-[15px] font-bold leading-5 text-[var(--color-ink)]">
+        <span className="mt-0.5 block text-[15px] font-bold leading-5 text-[var(--color-ink)]">
+          {trend.label}
+        </span>
+        <span className="mt-0.5 line-clamp-1 text-[13px] leading-4 text-[var(--color-ink-secondary)]">
           {trend.headline}
         </span>
         <span className="mt-0.5 block text-[13px] leading-4 tabular-nums text-[var(--color-ink-secondary)]">
-          {formatCompact(trend.postsCount)} posts
-          <span className={rising ? ' text-[var(--color-success-ink)]' : ' text-[var(--color-ink-tertiary)]'}>
-            {` · ${velocityLabel(trend.velocity)}`}
-          </span>
+          {formatCompact(trend.postsCount)} {trend.postsCount === 1 ? 'post' : 'posts'}
+          {velocity ? (
+            <span className={rising ? ' text-[var(--color-success-ink)]' : ' text-[var(--color-ink-tertiary)]'}>
+              {` · ${velocity}`}
+            </span>
+          ) : null}
         </span>
       </span>
       <span
@@ -66,29 +68,51 @@ export function ExploreView({
   onNavigate,
   onToast,
 }: ExploreViewProps) {
-  const [data, setData] = useState<ExploreResponse | null>(null);
-  const [loading, setLoading] = useState(true);
+  const cachedExplore = getCached<ExploreResponse>('explore');
+  const [data, setData] = useState<ExploreResponse | null>(() => cachedExplore);
+  const [loading, setLoading] = useState(!cachedExplore);
   const [error, setError] = useState<string | null>(null);
   const [activeTopic, setActiveTopic] = useState<string | null>(
     initialTopic && TOPIC_MAP.has(initialTopic) ? initialTopic : null,
   );
-  const [topicPosts, setTopicPosts] = useState<Post[]>([]);
+  const [topicPosts, setTopicPosts] = useState<Post[]>(() =>
+    initialTopic ? (getCached<import('../../shared/types').FeedResponse>(`explore:topic:${initialTopic}`)?.items ?? []) : [],
+  );
   const [topicLoading, setTopicLoading] = useState(false);
   const [query, setQuery] = useState('');
   const requestRef = useRef(0);
+  const chipRefs = useRef(new Map<string, HTMLButtonElement | null>());
+
+  useEffect(() => {
+    setActiveTopic(initialTopic && TOPIC_MAP.has(initialTopic) ? initialTopic : null);
+  }, [initialTopic]);
+
+  useEffect(() => {
+    const key = activeTopic ?? '__all__';
+    chipRefs.current.get(key)?.scrollIntoView({ inline: 'center', block: 'nearest' });
+  }, [activeTopic]);
+
+  const selectTopic = useCallback(
+    (slug: string | null) => {
+      setActiveTopic(slug);
+      onNavigate(slug ? `/explore?topic=${encodeURIComponent(slug)}` : '/explore');
+    },
+    [onNavigate],
+  );
 
   useEffect(() => {
     let cancelled = false;
-    setLoading(true);
-    api
-      .getExplore()
+    if (!getCached<ExploreResponse>('explore')) setLoading(true);
+    fetchSWR('explore', () => api.getExplore(), { ttlMs: 30_000 })
       .then((res) => {
         if (cancelled) return;
         setData(res);
         setError(null);
       })
       .catch(() => {
-        if (!cancelled) setError('Could not load Explore right now.');
+        if (!cancelled && !getCached<ExploreResponse>('explore')) {
+          setError('Could not load Explore right now.');
+        }
       })
       .finally(() => {
         if (!cancelled) setLoading(false);
@@ -103,16 +127,21 @@ export function ExploreView({
       setTopicPosts([]);
       return;
     }
+    const cacheKey = `explore:topic:${activeTopic}`;
+    const cached = getCached<import('../../shared/types').FeedResponse>(cacheKey);
+    if (cached) {
+      setTopicPosts(cached.items);
+    } else {
+      setTopicLoading(true);
+    }
     const ticket = ++requestRef.current;
-    setTopicLoading(true);
-    api
-      .getFeed({ tab: 'for_you', topic: activeTopic })
+    fetchSWR(cacheKey, () => api.getFeed({ tab: 'for_you', topic: activeTopic }))
       .then((res) => {
         if (ticket !== requestRef.current) return;
         setTopicPosts(res.items);
       })
       .catch(() => {
-        if (ticket !== requestRef.current) return;
+        if (ticket !== requestRef.current || cached) return;
         onToast('Could not load that topic.');
       })
       .finally(() => {
@@ -138,22 +167,22 @@ export function ExploreView({
   const openTrend = useCallback(
     (trend: TrendItem) => {
       if (TOPIC_MAP.has(trend.topic)) {
-        setActiveTopic(trend.topic);
+        selectTopic(trend.topic);
         window.scrollTo({ top: 0 });
         return;
       }
       onNavigate(`/search?q=${encodeURIComponent(trend.hashtag || trend.label)}`);
     },
-    [onNavigate],
+    [onNavigate, selectTopic],
   );
 
   return (
-    <div>
+    <div className="pb-20 md:pb-4">
       <header
         className="sticky top-0 z-10 flex h-[53px] items-center gap-3 border-b border-[var(--color-hairline)] px-4"
         style={{ background: 'rgba(255, 255, 255, 0.88)', backdropFilter: 'blur(12px)' }}
       >
-        <div className="relative flex h-11 flex-1 items-center rounded-full border border-transparent bg-[var(--color-sunken)] focus-within:border-[var(--color-brand)] focus-within:bg-white">
+        <div className="relative flex h-10 flex-1 items-center rounded-full border border-transparent bg-[var(--color-sunken)] focus-within:border-[var(--color-brand)] focus-within:bg-white">
           <span className="pointer-events-none absolute left-3 text-[var(--color-ink-secondary)]">
             <SearchIcon size={18} />
           </span>
@@ -169,8 +198,18 @@ export function ExploreView({
             }}
             placeholder="Search Wren"
             aria-label="Search Wren"
-            className="h-full w-full bg-transparent pl-10 pr-4 text-[15px] text-[var(--color-ink)] placeholder:text-[var(--color-ink-tertiary)] focus:outline-none"
+            className="h-full w-full bg-transparent pl-10 pr-9 text-[15px] text-[var(--color-ink)] placeholder:text-[var(--color-ink-tertiary)] focus:outline-none"
           />
+          {query ? (
+            <button
+              type="button"
+              onClick={() => setQuery('')}
+              aria-label="Clear search"
+              className="absolute right-2 grid size-7 place-items-center rounded-full text-[var(--color-ink-secondary)] transition-colors hover:bg-[var(--color-wash)] hover:text-[var(--color-ink)]"
+            >
+              <CloseIcon size={16} />
+            </button>
+          ) : null}
         </div>
       </header>
 
@@ -179,21 +218,24 @@ export function ExploreView({
         style={{ top: 53 }}
       >
         <div
-          className="flex gap-2 overflow-x-auto px-4 py-2.5"
+          className="flex gap-2 overflow-x-auto px-4 py-2"
           style={{ scrollSnapType: 'x proximity', scrollbarWidth: 'none' }}
           role="tablist"
           aria-label="Topics"
         >
           <button
+            ref={(el) => {
+              chipRefs.current.set('__all__', el);
+            }}
             type="button"
             role="tab"
             aria-selected={activeTopic === null}
-            onClick={() => setActiveTopic(null)}
+            onClick={() => selectTopic(null)}
             style={{ scrollSnapAlign: 'start' }}
             className={
               activeTopic === null
-                ? 'shrink-0 rounded-full bg-[var(--color-ink)] px-3.5 py-1.5 text-[13px] font-semibold text-white'
-                : 'shrink-0 rounded-full border border-[var(--color-hairline-strong)] px-3.5 py-1.5 text-[13px] font-medium text-[var(--color-ink)] transition-colors hover:bg-[var(--color-wash)]'
+                ? 'inline-flex min-h-[36px] shrink-0 items-center rounded-full bg-[var(--color-ink)] px-3.5 text-[13px] font-semibold text-white'
+                : 'inline-flex min-h-[36px] shrink-0 items-center rounded-full border border-[var(--color-hairline-strong)] px-3.5 text-[13px] font-medium text-[var(--color-ink)] transition-colors hover:bg-[var(--color-wash)]'
             }
           >
             All
@@ -202,19 +244,24 @@ export function ExploreView({
             const active = activeTopic === topic.slug;
             return (
               <button
+                ref={(el) => {
+                  chipRefs.current.set(topic.slug, el);
+                }}
                 key={topic.slug}
                 type="button"
                 role="tab"
                 aria-selected={active}
-                onClick={() => setActiveTopic(topic.slug)}
+                onClick={() => selectTopic(topic.slug)}
+                onMouseEnter={() => prefetchExplore(topic.slug)}
+                onPointerDown={() => prefetchExplore(topic.slug)}
                 style={{
                   scrollSnapAlign: 'start',
                   ...(active ? { background: topic.accent, borderColor: topic.accent } : {}),
                 }}
                 className={
                   active
-                    ? 'shrink-0 rounded-full px-3.5 py-1.5 text-[13px] font-semibold text-white'
-                    : 'shrink-0 rounded-full border border-[var(--color-hairline-strong)] px-3.5 py-1.5 text-[13px] font-medium text-[var(--color-ink)] transition-colors hover:bg-[var(--color-wash)]'
+                    ? 'inline-flex min-h-[36px] shrink-0 items-center rounded-full px-3.5 text-[13px] font-semibold text-white'
+                    : 'inline-flex min-h-[36px] shrink-0 items-center rounded-full border border-[var(--color-hairline-strong)] px-3.5 text-[13px] font-medium text-[var(--color-ink)] transition-colors hover:bg-[var(--color-wash)]'
                 }
               >
                 {topic.label}
@@ -260,7 +307,11 @@ export function ExploreView({
               Ranking this topic…
             </p>
           ) : topicFeed.length ? (
-            topicFeed.map((post) => <PostRow key={post.id} post={post} actions={actions} />)
+            topicFeed.map((post) => (
+              <div key={post.id} data-feed-item="">
+                <PostRow post={post} actions={actions} />
+              </div>
+            ))
           ) : (
             <div className="px-6 py-14 text-center">
               <p className="text-[15px] font-semibold text-[var(--color-ink)]">Nothing here yet</p>
@@ -269,7 +320,7 @@ export function ExploreView({
               </p>
               <button
                 type="button"
-                onClick={() => setActiveTopic(null)}
+                onClick={() => selectTopic(null)}
                 className="mt-3 rounded-full border border-[var(--color-hairline-strong)] px-4 py-2 text-[14px] font-semibold text-[var(--color-ink)] hover:bg-[var(--color-wash)]"
               >
                 Back to all trends
@@ -305,7 +356,11 @@ export function ExploreView({
               </span>
             </div>
             {breakout.length ? (
-              breakout.map((post) => <PostRow key={post.id} post={post} actions={actions} />)
+              breakout.map((post) => (
+                <div key={post.id} data-feed-item="">
+                  <PostRow post={post} actions={actions} />
+                </div>
+              ))
             ) : (
               <p className="px-4 py-8 text-[14px] text-[var(--color-ink-secondary)]">
                 Nothing is breaking out yet. Check back after the next ranking pass.

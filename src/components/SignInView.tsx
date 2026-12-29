@@ -9,7 +9,7 @@ export interface SignInViewProps {
 const ERROR_MESSAGES: Record<string, string> = {
   access_denied: 'Google sign-in was cancelled. You can try again whenever you are ready.',
   invalid_state: 'Your sign-in session expired. Please try again.',
-  token_exchange_failed: 'Could not complete sign-in with Google. Check your OAuth redirect URI and credentials.',
+  token_exchange_failed: 'Could not complete sign-in with Google. Please try again.',
   userinfo_failed: 'Could not fetch your Google profile. Please try again.',
   google_not_configured: 'Google Sign-In is not configured on this server yet.',
   oauth_failed: 'Something went wrong signing in with Google. Please try again.',
@@ -43,7 +43,7 @@ export function SignInView({ googleEnabled, authError, nextPath = '/home' }: Sig
   const errorText = authError ? (ERROR_MESSAGES[authError] ?? `Sign-in failed (${authError}).`) : null;
 
   return (
-    <div className="flex min-h-dvh items-center justify-center bg-white px-6 py-12">
+    <main className="flex min-h-dvh items-center justify-center bg-white px-6 py-12">
       <div className="w-full max-w-[420px] rounded-2xl border border-[var(--color-hairline)] bg-white p-8 shadow-sm">
         <div className="flex items-center gap-2.5 text-[var(--color-brand)]">
           <WrenMark size={34} />
@@ -62,7 +62,7 @@ export function SignInView({ googleEnabled, authError, nextPath = '/home' }: Sig
         {errorText && (
           <div
             role="alert"
-            className="mt-5 rounded-xl border border-red-200 bg-red-50 px-3.5 py-2.5 text-[13px] leading-5 text-red-700"
+            className="mt-5 rounded-xl border border-[var(--color-danger)]/25 bg-[var(--color-danger-tint)] px-3.5 py-2.5 text-[13px] leading-5 text-[var(--color-danger-ink)]"
           >
             {errorText}
           </div>
@@ -72,7 +72,7 @@ export function SignInView({ googleEnabled, authError, nextPath = '/home' }: Sig
           {googleEnabled ? (
             <a
               href={loginHref}
-              className="flex h-12 w-full items-center justify-center gap-3 rounded-full border border-[var(--color-hairline-strong)] bg-white px-5 text-[15px] font-semibold text-[var(--color-ink)] transition-colors hover:bg-[var(--color-wash)] active:scale-[0.99]"
+              className="flex h-12 w-full items-center justify-center gap-3 rounded-full border border-[var(--color-hairline-strong)] bg-white px-5 text-[15px] font-semibold text-[var(--color-ink)] shadow-xs transition-colors hover:border-[#b7c4cc] hover:bg-[var(--color-wash)] active:scale-[0.99]"
             >
               <GoogleMark />
               <span>Continue with Google</span>
@@ -85,10 +85,13 @@ export function SignInView({ googleEnabled, authError, nextPath = '/home' }: Sig
           )}
         </div>
 
-        <p className="mt-5 text-[12px] leading-5 text-[var(--color-ink-tertiary)]">
-          Your Google name and photo create your Wren profile. You can customize your handle and bio any time.
+        <p className="mt-5 text-[12px] leading-5 text-[var(--color-ink-secondary)]">
+          Your Google name and photo create your Wren profile. You can customize your handle and bio any time.{' '}
+          <a href="/privacy" className="font-medium text-[var(--color-brand-ink)] hover:underline">
+            Privacy Policy
+          </a>
         </p>
       </div>
-    </div>
+    </main>
   );
 }

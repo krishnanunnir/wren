@@ -1,10 +1,11 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import type { CreatePostRequest, Id, Post, ThreadResponse, User } from '../../shared/types';
 import { api } from '../lib/api';
+import { fetchSWR, getCached } from '../lib/cache';
 import { formatCompact, formatFullDateTime } from '../lib/format';
 import { Avatar } from '../components/Avatar';
 import { Composer } from '../components/Composer';
-import { BackIcon, SparklesIcon } from '../components/Icons';
+import { BackIcon } from '../components/Icons';
 import { PostRow, applyOverrides } from './HomeView';
 import type { PostActions, PostOverride } from './HomeView';
 
@@ -27,74 +28,36 @@ export interface ThreadViewProps {
 function AncestorRow({ post, onOpen }: { post: Post; onOpen: () => void }) {
   return (
     <div className="flex gap-3 px-4 pt-3">
-      <div className="flex w-9 shrink-0 flex-col items-center">
+      <div className="flex w-10 shrink-0 flex-col items-center">
         <button type="button" onClick={onOpen} aria-label={`Open ${post.author.displayName}'s post`}>
           <Avatar
             seed={post.author.avatarSeed}
             color={post.author.avatarColor}
             avatarUrl={post.author.avatarUrl}
             displayName={post.author.displayName}
-            size={36}
+            size={40}
           />
         </button>
         <span
-          className="mt-1 w-0.5 flex-1 rounded-full bg-[var(--color-hairline-strong)]"
+          className="mt-1 w-[2px] flex-1 bg-[var(--color-hairline-strong)]"
           aria-hidden="true"
         />
       </div>
-      <div className="min-w-0 flex-1 pb-4">
+      <div className="min-w-0 flex-1 pb-3">
         <button type="button" onClick={onOpen} className="block w-full text-left">
           <div className="flex items-center gap-1.5">
-            <span className="text-[15px] font-bold text-[var(--color-ink)]">{post.author.displayName}</span>
-            <span className="text-[15px] text-[var(--color-ink-secondary)]">@{post.author.handle}</span>
+            <span className="truncate text-[15px] font-bold text-[var(--color-ink)]">
+              {post.author.displayName}
+            </span>
+            <span className="truncate text-[15px] text-[var(--color-ink-secondary)]">
+              @{post.author.handle}
+            </span>
           </div>
-          <span className="mt-0.5 line-clamp-3 block text-[15px] leading-5 text-[var(--color-ink)]">
+          <span className="mt-0.5 line-clamp-3 text-[15px] leading-5 text-[var(--color-ink)]">
             {post.content}
           </span>
         </button>
       </div>
-    </div>
-  );
-}
-
-function WhyShownStrip({ post }: { post: Post }) {
-  const why = post.whyShown;
-  if (!why) return null;
-  const reasons = [...why.reasons].sort((a, b) => Math.abs(b.contribution) - Math.abs(a.contribution)).slice(0, 3);
-  return (
-    <div className="mx-4 mb-3 rounded-lg border border-[var(--color-hairline)] bg-[var(--color-soft)] px-3 py-2.5">
-      <div className="flex items-center gap-1.5">
-        <SparklesIcon size={14} className="shrink-0 text-[var(--color-brand)]" />
-        <p className="min-w-0 flex-1 text-[13px] font-semibold leading-4 text-[var(--color-ink)]">
-          {why.headline}
-        </p>
-        <span className="font-mono text-[11px] tabular-nums text-[var(--color-ink-tertiary)]">
-          {why.lane}
-        </span>
-      </div>
-      <ul className="mt-2 space-y-1.5">
-        {reasons.map((reason) => (
-          <li key={reason.key} className="flex items-center gap-2">
-            <span className="w-40 shrink-0 truncate text-[12px] text-[var(--color-ink-secondary)]">
-              {reason.label}
-            </span>
-            <span className="h-1 min-w-0 flex-1 overflow-hidden rounded-full bg-[var(--color-sunken)]">
-              <span
-                className="block h-full rounded-full"
-                style={{
-                  width: `${Math.min(100, Math.abs(reason.pct))}%`,
-                  background:
-                    reason.contribution < 0 ? 'var(--color-danger)' : 'var(--color-brand)',
-                }}
-              />
-            </span>
-            <span className="w-10 shrink-0 text-right font-mono text-[11px] tabular-nums text-[var(--color-ink-secondary)]">
-              {reason.contribution > 0 ? '+' : ''}
-              {reason.contribution.toFixed(2)}
-            </span>
-          </li>
-        ))}
-      </ul>
     </div>
   );
 }
@@ -109,24 +72,27 @@ export function ThreadView({
   onToast,
   onCreatePost,
 }: ThreadViewProps) {
-  const [data, setData] = useState<ThreadResponse | null>(null);
-  const [loading, setLoading] = useState(true);
+  const cacheKey = `thread:${postId}`;
+  const cached = getCached<ThreadResponse>(cacheKey);
+  const [data, setData] = useState<ThreadResponse | null>(() => cached);
+  const [loading, setLoading] = useState(!cached);
   const [error, setError] = useState<string | null>(null);
-  const [replies, setReplies] = useState<Post[]>([]);
+  const [replies, setReplies] = useState<Post[]>(() => cached?.replies ?? []);
 
   useEffect(() => {
     let cancelled = false;
-    setLoading(true);
+    if (!getCached<ThreadResponse>(cacheKey)) setLoading(true);
     setError(null);
-    api
-      .getThread(postId)
+    fetchSWR(cacheKey, () => api.getThread(postId), { ttlMs: 25_000 })
       .then((res) => {
         if (cancelled) return;
         setData(res);
         setReplies(res.replies);
       })
       .catch(() => {
-        if (!cancelled) setError('This post is not available.');
+        if (!cancelled && !getCached<ThreadResponse>(cacheKey)) {
+          setError('This post is not available.');
+        }
       })
       .finally(() => {
         if (!cancelled) setLoading(false);
@@ -134,7 +100,7 @@ export function ThreadView({
     return () => {
       cancelled = true;
     };
-  }, [postId]);
+  }, [cacheKey, postId]);
 
   const focal = useMemo(() => {
     if (!data) return null;
@@ -161,7 +127,7 @@ export function ThreadView({
   );
 
   return (
-    <div>
+    <div className="pb-24 md:pb-8">
       <header
         className="sticky top-0 z-10 flex h-[53px] items-center gap-6 border-b border-[var(--color-hairline)] px-4"
         style={{ background: 'rgba(255, 255, 255, 0.88)', backdropFilter: 'blur(12px)' }}
@@ -170,7 +136,7 @@ export function ThreadView({
           type="button"
           onClick={onBack}
           aria-label="Back"
-          className="-ml-2 flex h-9 w-9 items-center justify-center rounded-full text-[var(--color-ink)] transition-colors hover:bg-[var(--color-wash)]"
+          className="-ml-2 flex h-10 w-10 items-center justify-center rounded-full text-[var(--color-ink)] transition-colors hover:bg-[var(--color-wash)]"
         >
           <BackIcon size={20} />
         </button>
@@ -243,6 +209,7 @@ export function ThreadView({
           <Composer
             currentUser={currentUser}
             replyTo={focal}
+            hideEmbeddedReply
             onSubmit={submitReply}
             placeholder="Post your reply"
           />
@@ -253,7 +220,11 @@ export function ThreadView({
           </div>
 
           {rankedReplies.length ? (
-            rankedReplies.map((reply) => <PostRow key={reply.id} post={reply} actions={actions} variant="reply" />)
+            rankedReplies.map((reply) => (
+              <div key={reply.id} data-feed-item="">
+                <PostRow post={reply} actions={actions} variant="reply" />
+              </div>
+            ))
           ) : (
             <div className="px-6 py-12 text-center">
               <p className="text-[15px] font-semibold text-[var(--color-ink)]">No replies yet</p>

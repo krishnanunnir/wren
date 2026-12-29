@@ -3,6 +3,7 @@ import type { MouseEvent as ReactMouseEvent, ReactNode } from 'react';
 import { createPortal } from 'react-dom';
 import type { Id, Post, SignalType, User } from '../../shared/types.ts';
 import { useDwellTracker } from '../hooks/useDwellTracker';
+import { prefetchProfile, prefetchThread } from '../lib/cache';
 import type { PostToken } from '../lib/format';
 import { estimateReadMs, formatFullDateTime, formatRelativeTime, parsePostTokens } from '../lib/format';
 import { ActionBar } from './ActionBar';
@@ -28,7 +29,6 @@ import {
   MediaLightbox,
 } from './MediaRenderer';
 import { PollCard } from './PollCard';
-import { WhyShownPopover } from './WhyShownPopover';
 
 const MENU_WIDTH = 280;
 const CLAMP_LINES = 8;
@@ -146,16 +146,27 @@ function EyebrowGlyph({ icon }: { icon: EyebrowIconKind }) {
 
 // ---------- quoted post ----------
 
-function QuotedPost({ post, onOpen }: { post: Post; onOpen: () => void }) {
+function QuotedPost({
+  post,
+  onOpen,
+  onOpenMedia,
+}: {
+  post: Post;
+  onOpen: () => void;
+  onOpenMedia: (index: number) => void;
+}) {
   return (
     <div
       role="button"
       tabIndex={0}
       onClick={(event) => {
+        const target = event.target as HTMLElement;
+        if (target.closest('.media__tile')) return;
         event.stopPropagation();
         onOpen();
       }}
       onKeyDown={(event) => {
+        if (event.target !== event.currentTarget) return;
         if (event.key !== 'Enter' && event.key !== ' ') return;
         event.preventDefault();
         event.stopPropagation();
@@ -187,7 +198,9 @@ function QuotedPost({ post, onOpen }: { post: Post; onOpen: () => void }) {
       </p>
 
       {post.media && post.media.length > 0 && (
-        <MediaGrid items={post.media} onOpenLightbox={onOpen} />
+        <div onClick={(event) => event.stopPropagation()}>
+          <MediaGrid items={post.media} onOpenLightbox={onOpenMedia} />
+        </div>
       )}
     </div>
   );
@@ -201,6 +214,7 @@ export interface PostCardProps {
   showThreadLineTop?: boolean;
   showThreadLineBottom?: boolean;
   compact?: boolean;
+  hideThreadLink?: boolean;
   onOpenThread?: (post: Post) => void;
   onOpenProfile?: (user: User) => void;
   onHashtagClick?: (tag: string) => void;
@@ -222,6 +236,7 @@ function PostCardImpl({
   showThreadLineTop = false,
   showThreadLineBottom = false,
   compact = false,
+  hideThreadLink = false,
   onOpenThread,
   onOpenProfile,
   onHashtagClick,
@@ -238,6 +253,7 @@ function PostCardImpl({
 }: PostCardProps) {
   const articleRef = useRef<HTMLElement | null>(null);
   const menuButtonRef = useRef<HTMLButtonElement | null>(null);
+  const [lightboxItems, setLightboxItems] = useState<NonNullable<Post['media']> | null>(null);
   const [lightboxIndex, setLightboxIndex] = useState<number | null>(null);
   const [menuPosition, setMenuPosition] = useState<{ top: number; left: number } | null>(null);
   const [expanded, setExpanded] = useState(false);
@@ -282,8 +298,17 @@ function PostCardImpl({
     stop(event);
     const rect = menuButtonRef.current?.getBoundingClientRect();
     if (!rect) return;
+    const itemCount =
+      3 + (post.topics.length > 0 ? 1 : 0) + (post.author.isMe && onDelete ? 1 : 0);
+    const menuHeight = itemCount * 44 + 12;
+    const bottomReserve = window.innerWidth < 768 ? 72 : 12;
+    const maxBottom = window.innerHeight - bottomReserve;
+    const top =
+      rect.bottom + 6 + menuHeight > maxBottom
+        ? Math.max(8, rect.top - menuHeight - 6)
+        : rect.bottom + 6;
     setMenuPosition({
-      top: rect.bottom + 6,
+      top,
       left: Math.max(8, Math.min(rect.right - MENU_WIDTH, window.innerWidth - MENU_WIDTH - 8)),
     });
   };
@@ -294,7 +319,17 @@ function PostCardImpl({
       .catch(() => undefined);
   };
 
-  const openMedia = (target: unknown) => setLightboxIndex(typeof target === 'number' ? target : 0);
+  const openMedia = (target: unknown) => {
+    if (!post.media) return;
+    setLightboxItems(post.media);
+    setLightboxIndex(typeof target === 'number' ? target : 0);
+  };
+
+  const openQuotedMedia = (index: number) => {
+    if (!quotedPost?.media) return;
+    setLightboxItems(quotedPost.media);
+    setLightboxIndex(index);
+  };
 
   const handleArticleClick = (event: ReactMouseEvent<HTMLElement>) => {
     if (!onOpenThread) return;
@@ -358,6 +393,9 @@ function PostCardImpl({
       tabIndex={-1}
       aria-labelledby={`${post.id}-author`}
       onClick={handleArticleClick}
+      onPointerDown={() => {
+        if (onOpenThread) prefetchThread(post.id);
+      }}
       onKeyDown={(event) => {
         if (event.key !== 'Enter' || event.target !== event.currentTarget) return;
         openThread();
@@ -402,6 +440,8 @@ function PostCardImpl({
                 stop(event);
                 openProfile();
               }}
+              onMouseEnter={() => prefetchProfile(post.author.handle)}
+              onPointerDown={() => prefetchProfile(post.author.handle)}
               aria-label={`Open ${post.author.displayName}'s profile`}
               className="shrink-0 rounded-full focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand"
               style={{ width: gutter, height: gutter }}
@@ -439,6 +479,8 @@ function PostCardImpl({
                       stop(event);
                       openProfile();
                     }}
+                    onMouseEnter={() => prefetchProfile(post.author.handle)}
+                    onPointerDown={() => prefetchProfile(post.author.handle)}
                     className="max-w-full truncate font-bold text-ink hover:underline"
                   >
                     {post.author.displayName}
@@ -476,7 +518,7 @@ function PostCardImpl({
                   aria-label="Post menu"
                   onClick={openMenu}
                   onPointerDown={stop}
-                  className="inline-grid size-[26px] place-items-center rounded-full text-ink-secondary opacity-0 transition-opacity duration-150 hover:bg-brand-tint hover:text-brand-ink focus-visible:opacity-100 group-hover/post:opacity-100"
+                  className="-mr-1 inline-grid size-8 place-items-center rounded-full text-ink-secondary opacity-100 transition-opacity duration-150 hover:bg-brand-tint hover:text-brand-ink focus-visible:opacity-100 md:size-7 md:opacity-0 md:group-hover/post:opacity-100"
                 >
                   <MoreIcon size={18} />
                 </button>
@@ -519,9 +561,15 @@ function PostCardImpl({
 
             {post.linkCard && <LinkCardView card={post.linkCard} />}
 
-            {quotedPost && <QuotedPost post={quotedPost} onOpen={() => onOpenThread?.(quotedPost)} />}
+            {quotedPost && (
+              <QuotedPost
+                post={quotedPost}
+                onOpen={() => onOpenThread?.(quotedPost)}
+                onOpenMedia={openQuotedMedia}
+              />
+            )}
 
-            {post.threadLength !== undefined && post.threadLength > 1 && (
+            {!hideThreadLink && post.threadLength !== undefined && post.threadLength > 1 && (
               <button
                 type="button"
                 onClick={(event) => {
@@ -547,11 +595,14 @@ function PostCardImpl({
         </div>
       </div>
 
-      {hasMedia && post.media && lightboxIndex !== null && (
+      {lightboxItems && lightboxIndex !== null && (
         <MediaLightbox
-          items={post.media}
+          items={lightboxItems}
           index={lightboxIndex}
-          onClose={() => setLightboxIndex(null)}
+          onClose={() => {
+            setLightboxIndex(null);
+            setLightboxItems(null);
+          }}
           onNavigate={(next) => setLightboxIndex(next)}
         />
       )}

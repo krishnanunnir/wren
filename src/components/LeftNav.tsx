@@ -1,5 +1,6 @@
 import type { ComponentType } from 'react';
 import type { AuthSession, User } from '../../shared/types';
+import { loadShortcutsModal, prefetchRoute } from '../lib/cache';
 import { Avatar } from './Avatar';
 import {
   BellIcon,
@@ -8,7 +9,6 @@ import {
   HomeIcon,
   KeyboardIcon,
   PlusIcon,
-  SlidersIcon,
   UserIcon,
   WrenMark,
 } from './Icons';
@@ -55,10 +55,11 @@ export function LeftNav({
 
   const items: NavItem[] = [...NAV_ITEMS, { path: profilePath, label: 'Profile', icon: UserIcon }];
 
-  const isActive = (path: string): boolean =>
-    path === profilePath
-      ? activePath === path
-      : activePath === path || activePath.startsWith(`${path}/`);
+  const isActive = (path: string): boolean => {
+    if (path === '/home') return activePath === '/' || activePath === '/home';
+    if (path === profilePath) return activePath === path;
+    return activePath === path || activePath.startsWith(`${path}/`);
+  };
 
   const badge = unreadCount > 0 ? (unreadCount > 99 ? '99+' : String(unreadCount)) : null;
 
@@ -89,6 +90,9 @@ export function LeftNav({
                 key={item.path}
                 type="button"
                 onClick={() => onNavigate(item.path)}
+                onMouseEnter={() => prefetchRoute(item.path)}
+                onPointerDown={() => prefetchRoute(item.path)}
+                onFocus={() => prefetchRoute(item.path)}
                 aria-current={active ? 'page' : undefined}
                 aria-label={
                   notifications && badge
@@ -138,11 +142,12 @@ export function LeftNav({
           <button
             type="button"
             onClick={onOpenShortcuts}
+            onMouseEnter={() => void loadShortcutsModal()}
             className="hidden h-10 items-center gap-2 rounded-pill px-3 text-sm text-ink-secondary transition-colors hover:bg-wash xl:flex"
           >
             <KeyboardIcon size={18} />
             <span>Shortcuts</span>
-            <kbd className="ml-auto rounded-xs border border-hairline-strong bg-sunken px-1.5 py-0.5 font-mono text-[12px] leading-none text-ink-secondary">
+            <kbd className="ml-auto rounded-xs border border-hairline-strong bg-sunken px-1.5 py-0.5 font-sans text-[12px] font-semibold leading-none text-ink-secondary">
               ?
             </kbd>
           </button>
@@ -150,8 +155,10 @@ export function LeftNav({
           <button
             type="button"
             onClick={() => onNavigate(profilePath)}
+            onMouseEnter={() => prefetchRoute(profilePath)}
+            onPointerDown={() => prefetchRoute(profilePath)}
             aria-label={`${currentUser.displayName}, view profile`}
-            className="flex h-16 items-center justify-center gap-2.5 rounded-pill px-2.5 transition-colors hover:bg-wash xl:justify-start"
+            className="flex h-16 items-center justify-center gap-2.5 rounded-pill px-2.5 text-left transition-colors hover:bg-wash xl:justify-start"
           >
             <Avatar
               seed={currentUser.handle}
@@ -160,7 +167,7 @@ export function LeftNav({
               displayName={currentUser.displayName}
               size={40}
             />
-            <span className="hidden min-w-0 xl:block">
+            <span className="hidden min-w-0 text-left xl:block">
               <span className="block truncate text-base font-bold text-ink">
                 {currentUser.displayName}
               </span>
@@ -197,7 +204,7 @@ export function LeftNav({
           { path: '/home', label: 'Home', icon: HomeIcon },
           { path: '/explore', label: 'Explore', icon: ExploreIcon },
           { path: '/notifications', label: 'Notifications', icon: BellIcon },
-          { path: '/bookmarks', label: 'Saved', icon: BookmarkIcon },
+          { path: '/bookmarks', label: 'Bookmarks', icon: BookmarkIcon },
           { path: profilePath, label: 'Profile', icon: UserIcon },
         ].map((item) => {
           const Icon = item.icon;
@@ -208,6 +215,7 @@ export function LeftNav({
               key={item.path}
               type="button"
               onClick={() => onNavigate(item.path)}
+              onPointerDown={() => prefetchRoute(item.path)}
               aria-current={active ? 'page' : undefined}
               aria-label={
                 notifications && unreadCount > 0

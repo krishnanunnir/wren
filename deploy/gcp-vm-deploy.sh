@@ -22,7 +22,7 @@ if ! gcloud compute firewall-rules describe wren-allow-web --project "$PROJECT_I
     --priority=1000 \
     --network=default \
     --action=ALLOW \
-    --rules=tcp:80,tcp:443 \
+    --rules=tcp:80,tcp:443,udp:443 \
     --source-ranges=0.0.0.0/0 \
     --target-tags=wren-web
 fi
@@ -58,5 +58,9 @@ echo "  2. SSH in: gcloud compute ssh ${INSTANCE} --project ${PROJECT_ID} --zone
 echo "  3. Clone/update repo in /opt/wren, create /opt/wren/.env with GOOGLE_CLIENT_ID, GOOGLE_CLIENT_SECRET, SESSION_SECRET, WREN_BASE_URL=https://wren.yourdomain.com"
 echo "  4. Run: docker build -t wren /opt/wren && docker run -d --name wren --restart unless-stopped -p 127.0.0.1:8080:8080 -v /var/lib/wren-data:/data --env-file /opt/wren/.env wren"
 echo "  5. Configure /etc/caddy/Caddyfile with:"
-echo "       wren.yourdomain.com { reverse_proxy 127.0.0.1:8080 }"
+echo "       wren.yourdomain.com {"
+echo "         encode zstd gzip"
+echo "         handle /api/stream { reverse_proxy 127.0.0.1:8080 { flush_interval -1 } }"
+echo "         handle { reverse_proxy 127.0.0.1:8080 }"
+echo "       }"
 echo "     and run: sudo systemctl reload caddy"

@@ -1,7 +1,8 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
-import type { Id, Post, User } from '../../shared/types';
+import type { FeedResponse, Id, Post, User } from '../../shared/types';
 import { api } from '../lib/api';
-import { BookmarkIcon, SearchIcon } from '../components/Icons';
+import { fetchSWR, getCached, invalidateCache } from '../lib/cache';
+import { BookmarkIcon, CloseIcon, SearchIcon } from '../components/Icons';
 import { PostRow, applyOverrides } from './HomeView';
 import type { PostActions, PostOverride } from './HomeView';
 
@@ -19,23 +20,23 @@ export interface BookmarksViewProps {
 }
 
 export function BookmarksView({ currentUser, overrides, actions, onNavigate, onToast }: BookmarksViewProps) {
-  const [items, setItems] = useState<Post[]>([]);
+  const cached = getCached<FeedResponse>('bookmarks');
+  const [items, setItems] = useState<Post[]>(() => cached?.items ?? []);
   const [removed, setRemoved] = useState<Set<Id>>(() => new Set<Id>());
   const [query, setQuery] = useState('');
-  const [loading, setLoading] = useState(true);
+  const [loading, setLoading] = useState(!cached);
   const [error, setError] = useState<string | null>(null);
 
   useEffect(() => {
     let cancelled = false;
-    api
-      .getBookmarks()
+    fetchSWR('bookmarks', () => api.getBookmarks(), { ttlMs: 15_000 })
       .then((res) => {
         if (cancelled) return;
         setItems(res.items);
         setError(null);
       })
       .catch(() => {
-        if (!cancelled) setError('Could not load your bookmarks.');
+        if (!cancelled && !getCached('bookmarks')) setError('Could not load your bookmarks.');
       })
       .finally(() => {
         if (!cancelled) setLoading(false);
@@ -68,7 +69,8 @@ export function BookmarksView({ currentUser, overrides, actions, onNavigate, onT
         next.add(post.id);
         return next;
       });
-      actions.bookmark(post);
+      actions.bookmark(post, false);
+      invalidateCache('bookmarks');
       onToast('Removed from your bookmarks.', {
         label: 'Undo',
         onClick: () => {
@@ -77,7 +79,8 @@ export function BookmarksView({ currentUser, overrides, actions, onNavigate, onT
             next.delete(post.id);
             return next;
           });
-          actions.bookmark(post);
+          actions.bookmark(post, true);
+          invalidateCache('bookmarks');
         },
       });
     },
@@ -89,8 +92,10 @@ export function BookmarksView({ currentUser, overrides, actions, onNavigate, onT
     [actions, unbookmark],
   );
 
+  const trimmedQuery = query.trim();
+
   return (
-    <div>
+    <div className="pb-20 md:pb-4">
       <header
         className="sticky top-0 z-10 flex h-[53px] items-center gap-3 border-b border-[var(--color-hairline)] px-4"
         style={{ background: 'rgba(255, 255, 255, 0.88)', backdropFilter: 'blur(12px)' }}
@@ -111,8 +116,18 @@ export function BookmarksView({ currentUser, overrides, actions, onNavigate, onT
             onChange={(event) => setQuery(event.target.value)}
             placeholder="Filter bookmarks"
             aria-label="Filter bookmarks"
-            className="h-full w-full bg-transparent pl-9 pr-3 text-[14px] text-[var(--color-ink)] placeholder:text-[var(--color-ink-tertiary)] focus:outline-none"
+            className="h-full w-full bg-transparent pl-9 pr-8 text-[14px] text-[var(--color-ink)] placeholder:text-[var(--color-ink-tertiary)] focus:outline-none"
           />
+          {query ? (
+            <button
+              type="button"
+              onClick={() => setQuery('')}
+              aria-label="Clear filter"
+              className="absolute right-1.5 grid size-6 place-items-center rounded-full text-[var(--color-ink-secondary)] hover:bg-[var(--color-wash)] hover:text-[var(--color-ink)]"
+            >
+              <CloseIcon size={14} />
+            </button>
+          ) : null}
         </div>
       </header>
 
@@ -130,25 +145,27 @@ export function BookmarksView({ currentUser, overrides, actions, onNavigate, onT
             <BookmarkIcon size={28} />
           </span>
           <p className="mt-4 text-[15px] font-semibold text-[var(--color-ink)]">
-            {query ? 'No saved posts match that filter' : 'Save posts for later'}
+            {trimmedQuery ? 'No saved posts match that filter' : 'Save posts for later'}
           </p>
           <p className="mx-auto mt-1 max-w-[320px] text-[14px] leading-5 text-[var(--color-ink-secondary)]">
-            {query
+            {trimmedQuery
               ? 'Try a different word or clear the filter.'
               : 'Tap the bookmark icon on any post to keep it here.'}
           </p>
           <button
             type="button"
-            onClick={() => (query ? setQuery('') : onNavigate('/explore'))}
-            className="mt-4 rounded-full bg-[var(--color-brand-solid)] px-4 py-2 text-[14px] font-semibold text-white transition-colors hover:bg-[var(--color-brand-solid-hover)]"
+            onClick={() => (trimmedQuery ? setQuery('') : onNavigate('/explore'))}
+            className="mt-4 min-h-[40px] rounded-full bg-[var(--color-brand-solid)] px-4 py-2 text-[14px] font-semibold text-white transition-colors hover:bg-[var(--color-brand-solid-hover)]"
           >
-            {query ? 'Clear filter' : 'Explore posts'}
+            {trimmedQuery ? 'Clear filter' : 'Explore posts'}
           </button>
         </div>
       ) : (
         <div>
           {visible.map((post) => (
-            <PostRow key={post.id} post={post} actions={cardActions} variant="bookmark" />
+            <div key={post.id} data-feed-item="">
+              <PostRow post={post} actions={cardActions} variant="bookmark" />
+            </div>
           ))}
         </div>
       )}

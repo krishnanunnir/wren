@@ -1,6 +1,8 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import type { Id, Notification, User } from '../../shared/types';
 import { api } from '../lib/api';
+import type { NotificationsResponse } from '../lib/api';
+import { fetchSWR, getCached, setCached } from '../lib/cache';
 import { formatRelativeTime } from '../lib/format';
 import { Avatar } from '../components/Avatar';
 import {
@@ -80,15 +82,15 @@ export function NotificationsView({
   onUnreadChange,
   onNavigate,
 }: NotificationsViewProps) {
-  const [items, setItems] = useState<Notification[]>([]);
+  const cached = getCached<NotificationsResponse>('notifications');
+  const [items, setItems] = useState<Notification[]>(() => cached?.items ?? []);
   const [filter, setFilter] = useState<Filter>('all');
-  const [loading, setLoading] = useState(true);
+  const [loading, setLoading] = useState(!cached);
   const [error, setError] = useState<string | null>(null);
 
   useEffect(() => {
     let cancelled = false;
-    api
-      .getNotifications()
+    fetchSWR('notifications', () => api.getNotifications(), { ttlMs: 10_000 })
       .then((res) => {
         if (cancelled) return;
         setItems(res.items);
@@ -96,7 +98,7 @@ export function NotificationsView({
         setError(null);
       })
       .catch(() => {
-        if (!cancelled) setError('Could not load notifications.');
+        if (!cancelled && !getCached('notifications')) setError('Could not load notifications.');
       })
       .finally(() => {
         if (!cancelled) setLoading(false);
@@ -119,7 +121,11 @@ export function NotificationsView({
   const unread = items.filter((item) => !item.read).length;
 
   const markAllRead = useCallback(async () => {
-    setItems((prev) => prev.map((item) => ({ ...item, read: true })));
+    setItems((prev) => {
+      const next = prev.map((item) => ({ ...item, read: true }));
+      setCached('notifications', { items: next, unreadCount: 0 });
+      return next;
+    });
     onUnreadChange(0);
     try {
       const res = await api.markNotificationsRead({ all: true });
@@ -149,7 +155,7 @@ export function NotificationsView({
   );
 
   return (
-    <div>
+    <div className="pb-24 md:pb-6">
       <header
         className="sticky top-0 z-10 flex h-[53px] items-center gap-3 border-b border-[var(--color-hairline)] px-4"
         style={{ background: 'rgba(255, 255, 255, 0.88)', backdropFilter: 'blur(12px)' }}
@@ -164,13 +170,17 @@ export function NotificationsView({
           type="button"
           onClick={() => void markAllRead()}
           disabled={unread === 0}
-          className="shrink-0 rounded-full px-3 py-1.5 text-[13px] font-semibold text-[var(--color-brand-ink)] transition-colors hover:bg-[var(--color-brand-tint)] disabled:text-[var(--color-disabled-ink)] disabled:hover:bg-transparent"
+          className="min-h-[36px] shrink-0 rounded-full px-3 py-1.5 text-[13px] font-semibold text-[var(--color-brand-ink)] transition-colors hover:bg-[var(--color-brand-tint)] disabled:text-[var(--color-disabled-ink)] disabled:hover:bg-transparent"
         >
           Mark all read
         </button>
       </header>
 
-      <nav className="flex border-b border-[var(--color-hairline)]" aria-label="Notification filters">
+      <div
+        role="tablist"
+        aria-label="Notification filters"
+        className="flex border-b border-[var(--color-hairline)]"
+      >
         {FILTERS.map((entry) => {
           const active = filter === entry.id;
           return (
@@ -197,7 +207,7 @@ export function NotificationsView({
             </button>
           );
         })}
-      </nav>
+      </div>
 
       {loading ? (
         <div className="space-y-2 px-4 py-6" aria-hidden="true">
@@ -238,8 +248,15 @@ export function NotificationsView({
                   style={item.read ? undefined : { background: 'var(--color-brand-tint)' }}
                 >
                   <span
-                    className="mt-0.5 flex h-8 w-8 shrink-0 items-center justify-center rounded-full"
-                    style={{ background: style.background, color: style.color }}
+                    className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full"
+                    style={{
+                      background:
+                        !item.read && style.background === 'var(--color-brand-tint)'
+                          ? '#ffffff'
+                          : style.background,
+                      color: style.color,
+                      boxShadow: !item.read ? '0 0 0 1px rgba(15, 112, 245, 0.14)' : undefined,
+                    }}
                     aria-hidden="true"
                   >
                     <NotificationIcon type={item.type} />
@@ -265,7 +282,7 @@ export function NotificationsView({
                       </span>
                     )}
                     {item.postPreview ? (
-                      <span className="mt-0.5 line-clamp-2 block text-[15px] leading-5 text-[var(--color-ink-secondary)]">
+                      <span className="mt-0.5 line-clamp-2 text-[15px] leading-5 text-[var(--color-ink-secondary)]">
                         {item.postPreview}
                       </span>
                     ) : null}

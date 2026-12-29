@@ -17,16 +17,16 @@ export function ToastStack({ toasts, onDismiss }: ToastStackProps) {
 
   return (
     <div
-      className="pointer-events-none fixed bottom-5 left-5 z-[80] flex flex-col-reverse gap-2"
-      role="status"
-      aria-live="polite"
+      className="pointer-events-none fixed bottom-[calc(56px+16px+env(safe-area-inset-bottom))] left-4 right-4 z-[80] flex flex-col-reverse gap-2 sm:right-auto md:bottom-5 md:left-5"
     >
       {toasts.map((toast) => (
         <div
           key={toast.id}
           className="pointer-events-auto flex animate-pop-in items-center gap-3 rounded-md bg-inverse px-4 py-3 text-sm font-medium text-white shadow-toast"
         >
-          <span>{toast.message}</span>
+          <span role="status" aria-live="polite" className="min-w-0 flex-1">
+            {toast.message}
+          </span>
           {toast.actionLabel && (
             <button
               type="button"
@@ -34,7 +34,7 @@ export function ToastStack({ toasts, onDismiss }: ToastStackProps) {
                 toast.onAction?.();
                 onDismiss(toast.id);
               }}
-              className="shrink-0 font-semibold text-brand-ring underline-offset-2 hover:underline"
+              className="shrink-0 rounded px-1.5 py-1 font-semibold text-brand-ring underline-offset-2 hover:underline"
             >
               {toast.actionLabel}
             </button>
@@ -43,7 +43,7 @@ export function ToastStack({ toasts, onDismiss }: ToastStackProps) {
             type="button"
             onClick={() => onDismiss(toast.id)}
             aria-label="Dismiss"
-            className="grid size-6 shrink-0 place-items-center rounded-full text-white/70 transition-colors hover:bg-white/10 hover:text-white"
+            className="-mr-1 grid size-8 shrink-0 place-items-center rounded-full text-white/75 transition-colors hover:bg-white/10 hover:text-white"
           >
             <CloseIcon size={16} />
           </button>

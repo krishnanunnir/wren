@@ -727,9 +727,9 @@ function loadRepliesToMe(db: DatabaseSync, userId: Id, now: EpochMs): Set<Id> {
   const rows = all<{ author_id: number }>(
     db,
     `SELECT DISTINCT p.author_id AS author_id
-       FROM posts p
-       JOIN posts mine ON mine.id = p.reply_to_id
-      WHERE mine.author_id = ? AND p.is_deleted = 0 AND p.created_at > ?`,
+       FROM posts mine
+       JOIN posts p ON p.reply_to_id = mine.id
+      WHERE mine.author_id = ? AND mine.is_deleted = 0 AND p.is_deleted = 0 AND p.created_at > ?`,
     userId,
     now - 48 * HOUR,
   );
@@ -2223,17 +2223,13 @@ export function getExploreData(a: DatabaseSync | Id, b?: Id): ExploreResponse {
     const n = stat?.n ?? 0;
     const hours = stat ? Math.max(0.5, (now - stat.oldest) / HOUR) : 1;
     const velocity = stat ? Number((stat.eng / hours).toFixed(2)) : 0;
-    const pulse = velocity >= 12 ? 'heating up' : velocity >= 4 ? 'steady' : 'cooling';
     return {
       topic: meta.slug,
       label: meta.label,
       hashtag: `#${meta.slug}`,
       postsCount: n,
       velocity,
-      headline:
-        n === 0
-          ? `Quiet in ${meta.label} right now`
-          : `${n} ${n === 1 ? 'post' : 'posts'} in ${meta.label} · ${pulse}`,
+      headline: n === 0 ? `Quiet right now` : meta.description,
       samplePostId: stat?.sampleId ?? null,
     };
   }).sort((x, y) => y.velocity - x.velocity || y.postsCount - x.postsCount);

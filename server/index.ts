@@ -1,5 +1,12 @@
-import { existsSync, readFileSync } from 'node:fs';
+import { existsSync, readdirSync, readFileSync } from 'node:fs';
+import module from 'node:module';
 import path from 'node:path';
+import {
+  brotliCompressSync,
+  constants as zlibConstants,
+  gzipSync,
+  zstdCompressSync,
+} from 'node:zlib';
 import { serve } from '@hono/node-server';
 import { serveStatic } from '@hono/node-server/serve-static';
 import { Hono } from 'hono';
@@ -8,56 +15,289 @@ import { DB_PATH, getDb, setCurrentUserId, stmt } from './db/connection.ts';
 import { isGoogleEnabled } from './auth/google.ts';
 import { seedDatabase } from './seed/run-seed.ts';
 import { isSimEnabled, startSimulator } from './engine/simulator.ts';
-import { api } from './routes/api.ts';
+import { api, buildBootstrapPayload } from './routes/api.ts';
+
+try {
+  module.enableCompileCache?.();
+} catch {
+  // Read-only filesystem or unsupported Node version: continue normally.
+}
 
 const PORT = Number.parseInt(process.env.PORT ?? '3001', 10) || 3001;
 const HOST = process.env.HOST ?? (process.env.NODE_ENV === 'production' ? '0.0.0.0' : '127.0.0.1');
 const DEMO_MODE = process.env.WREN_DEMO === '1';
 
 const distDir = path.resolve(import.meta.dirname, '../dist');
+const assetsDir = path.join(distDir, 'assets');
 const indexHtmlPath = path.join(distDir, 'index.html');
 const hasDist = existsSync(indexHtmlPath);
-const indexHtml = hasDist ? readFileSync(indexHtmlPath, 'utf8') : '';
+const rawIndexHtml = hasDist ? readFileSync(indexHtmlPath, 'utf8') : '';
+
+interface CachedAsset {
+  raw: Buffer;
+  zstd: Buffer | null;
+  br: Buffer | null;
+  gz: Buffer | null;
+  contentType: string;
+}
+
+const MIME_BY_EXT: Record<string, string> = {
+  '.js': 'text/javascript; charset=utf-8',
+  '.css': 'text/css; charset=utf-8',
+  '.woff2': 'font/woff2',
+  '.svg': 'image/svg+xml',
+  '.png': 'image/png',
+  '.json': 'application/json; charset=utf-8',
+};
+
+const COMPRESSIBLE_EXT = new Set(['.js', '.css', '.svg', '.json']);
+const COMPRESSIBLE_CT = /^(text\/|application\/json|application\/javascript|image\/svg\+xml)/i;
+
+// Pre-load & pre-compress all content-hashed Vite assets into RAM at startup:
+// Brotli q=11 (-8% smaller wire size) + Zstd q=11 + Gzip q=6, zero disk I/O at runtime.
+const assetCache = new Map<string, CachedAsset>();
+const preloadLinks: string[] = [];
+const earlyLinkHeaders: string[] = [];
+
+if (hasDist && existsSync(assetsDir)) {
+  for (const name of readdirSync(assetsDir)) {
+    const ext = path.extname(name).toLowerCase();
+    const contentType = MIME_BY_EXT[ext];
+    if (!contentType) continue;
+    const raw = readFileSync(path.join(assetsDir, name));
+    const compressible = COMPRESSIBLE_EXT.has(ext) && raw.byteLength >= 512;
+    const zstd = compressible
+      ? zstdCompressSync(raw, {
+          params: { [zlibConstants.ZSTD_c_compressionLevel]: 11 },
+        })
+      : null;
+    const br = compressible
+      ? brotliCompressSync(raw, {
+          params: { [zlibConstants.BROTLI_PARAM_QUALITY]: 11 },
+        })
+      : null;
+    const gz = compressible ? gzipSync(raw, { level: 6 }) : null;
+    assetCache.set(`/assets/${name}`, { raw, zstd, br, gz, contentType });
+
+    // Preload critical Latin variable fonts immediately on HTML parse + HTTP Link header.
+    if (
+      ext === '.woff2' &&
+      (name.startsWith('inter-latin-wght') || name.startsWith('instrument-sans-latin-wght'))
+    ) {
+      preloadLinks.push(
+        `<link rel="preload" href="/assets/${name}" as="font" type="font/woff2" crossorigin />`,
+      );
+      earlyLinkHeaders.push(`</assets/${name}>; rel=preload; as=font; type="font/woff2"; crossorigin`);
+    } else if (ext === '.css' && name.startsWith('index-')) {
+      earlyLinkHeaders.push(`</assets/${name}>; rel=preload; as=style`);
+    } else if (ext === '.js' && (name.startsWith('index-') || name.startsWith('vendor-react-'))) {
+      earlyLinkHeaders.push(`</assets/${name}>; rel=modulepreload`);
+    }
+  }
+}
+
+const indexHtmlBase = preloadLinks.length
+  ? rawIndexHtml.replace('<title>', `${preloadLinks.join('\n    ')}\n    <title>`)
+  : rawIndexHtml;
+const linkHeaderValue = earlyLinkHeaders.join(', ');
+
+function safeInlineJson(value: unknown): string {
+  return JSON.stringify(value)
+    .replace(/</g, '\\u003c')
+    .replace(/>/g, '\\u003e')
+    .replace(/&/g, '\\u0026')
+    .replace(/\u2028/g, '\\u2028')
+    .replace(/\u2029/g, '\\u2029');
+}
 
 const app = new Hono();
 
+// Native Node 26 compression (zstd-3 → br-4 → gzip-6) for dynamic HTML & JSON.
+// Explicitly skips SSE `/api/stream` and pre-compressed `/assets/*`.
+app.use('*', async (c, next) => {
+  const reqPath = c.req.path;
+  if (reqPath === '/api/stream' || reqPath.startsWith('/assets/')) {
+    return next();
+  }
+  await next();
+  const res = c.res;
+  if (
+    !res ||
+    res.status === 204 ||
+    res.status === 304 ||
+    res.headers.has('content-encoding')
+  ) {
+    return;
+  }
+  const ct = res.headers.get('content-type') ?? '';
+  if (!COMPRESSIBLE_CT.test(ct)) return;
+  const accept = c.req.header('accept-encoding') ?? '';
+  const wantZstd = accept.includes('zstd');
+  const wantBr = !wantZstd && accept.includes('br');
+  const wantGzip = !wantZstd && !wantBr && accept.includes('gzip');
+  if (!wantZstd && !wantBr && !wantGzip) return;
+
+  const raw = Buffer.from(await res.arrayBuffer());
+  if (raw.byteLength < 512) {
+    c.res = new Response(new Uint8Array(raw), { status: res.status, headers: res.headers });
+    return;
+  }
+
+  let encoded: Buffer;
+  let encName: string;
+  if (wantZstd) {
+    encoded = zstdCompressSync(raw, {
+      params: { [zlibConstants.ZSTD_c_compressionLevel]: 3 },
+    });
+    encName = 'zstd';
+  } else if (wantBr) {
+    encoded = brotliCompressSync(raw, {
+      params: { [zlibConstants.BROTLI_PARAM_QUALITY]: 4 },
+    });
+    encName = 'br';
+  } else {
+    encoded = gzipSync(raw, { level: 6 });
+    encName = 'gzip';
+  }
+
+  const headers = new Headers(res.headers);
+  headers.set('Content-Encoding', encName);
+  headers.set('Content-Length', String(encoded.byteLength));
+  headers.append('Vary', 'Accept-Encoding');
+  c.res = new Response(new Uint8Array(encoded), { status: res.status, headers });
+});
+
 app.route('/api', api);
 
-app.get('/privacy', (c) =>
-  c.html(`<!doctype html>
+app.get('/privacy', (c) => {
+  c.header('Cache-Control', 'public, max-age=3600, stale-while-revalidate=86400');
+  return c.html(`<!doctype html>
 <html lang="en">
 <head>
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
-  <title>Wren Privacy Policy</title>
+  <title>Privacy Policy — Wren</title>
   <style>
-    body { font-family: system-ui, -apple-system, sans-serif; max-width: 640px; margin: 48px auto; padding: 0 20px; color: #0f1419; line-height: 1.6; }
-    h1 { font-size: 24px; margin-bottom: 12px; }
-    p { color: #536471; }
+    :root { color-scheme: light; }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      min-height: 100dvh;
+      background: #ffffff;
+      color: #0f1419;
+      font-family: "Inter", ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+      font-size: 15px;
+      line-height: 1.6;
+    }
+    main {
+      max-width: 600px;
+      margin: 0 auto;
+      padding: 40px 20px 64px;
+    }
+    .brand {
+      display: inline-flex;
+      align-items: center;
+      gap: 10px;
+      color: #0f1419;
+      text-decoration: none;
+      font-weight: 700;
+      font-size: 22px;
+      letter-spacing: -0.03em;
+    }
+    .card {
+      margin-top: 24px;
+      border: 1px solid #e7ecf0;
+      border-radius: 16px;
+      padding: 28px;
+      background: #ffffff;
+    }
+    h1 {
+      margin: 0 0 12px;
+      font-size: 24px;
+      line-height: 1.25;
+      letter-spacing: -0.02em;
+    }
+    p { margin: 0 0 14px; color: #536471; }
+    p:last-child { margin-bottom: 0; }
+    a { color: #0b5cd7; text-decoration: none; }
+    a:hover { text-decoration: underline; }
+    .back {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      margin-top: 20px;
+      font-size: 14px;
+      font-weight: 600;
+    }
   </style>
 </head>
 <body>
-  <h1>Wren Privacy Policy</h1>
-  <p>When you sign in with Google, Wren uses your basic Google profile information (account ID, display name, email address, and profile picture) solely to create and authenticate your Wren account.</p>
-  <p>Wren stores your posts, follows, likes, bookmarks, and feed preferences in its application database so the service works. We do not sell your data or share it with third parties.</p>
-  <p>To request account or data deletion, contact <a href="mailto:krishnanunnir97@gmail.com">krishnanunnir97@gmail.com</a>.</p>
+  <main>
+    <a class="brand" href="/">
+      <svg width="28" height="28" viewBox="0 0 32 32" fill="none" aria-hidden="true">
+        <path d="M4.5 7.5L10.5 24.5L16 12.5L21.5 24.5L27.5 7.5" stroke="#0f70f5" stroke-width="3.6" stroke-linecap="round" stroke-linejoin="round"/>
+      </svg>
+      <span>Wren</span>
+    </a>
+    <article class="card">
+      <h1>Privacy Policy</h1>
+      <p>When you sign in with Google, Wren uses your basic Google profile information (account ID, display name, email address, and profile picture) solely to create and authenticate your Wren account.</p>
+      <p>Wren stores your posts, follows, likes, bookmarks, and feed preferences in its application database so the service works. We do not sell your data or share it with third parties.</p>
+      <p>To request account or data deletion, contact <a href="mailto:krishnanunnir97@gmail.com">krishnanunnir97@gmail.com</a>.</p>
+    </article>
+    <a class="back" href="/">← Back to Wren</a>
+  </main>
 </body>
-</html>`),
-);
+</html>`);
+});
 
 if (hasDist) {
   const staticRoot = path.relative(process.cwd(), distDir) || '.';
-  // Vite outputs content-hashed filenames under /assets/*, safe to cache forever.
-  app.use('/assets/*', async (c, next) => {
-    await next();
-    if (c.res.status === 200) {
-      c.res.headers.set('Cache-Control', 'public, max-age=31536000, immutable');
+  // Serve content-hashed /assets/* directly from RAM with pre-compressed Zstd/Brotli/Gzip.
+  app.get('/assets/*', (c) => {
+    const entry = assetCache.get(c.req.path);
+    if (!entry) return c.notFound();
+    const accept = c.req.header('accept-encoding') ?? '';
+    const headers: Record<string, string> = {
+      'Content-Type': entry.contentType,
+      'Cache-Control': 'public, max-age=31536000, immutable',
+      Vary: 'Accept-Encoding',
+    };
+    let payload: Buffer = entry.raw;
+    if (entry.br && accept.includes('br')) {
+      // br-11 beats zstd-11 on JS/CSS wire bytes; prefer br when available.
+      payload = entry.br;
+      headers['Content-Encoding'] = 'br';
+    } else if (entry.zstd && accept.includes('zstd')) {
+      payload = entry.zstd;
+      headers['Content-Encoding'] = 'zstd';
+    } else if (entry.gz && accept.includes('gzip')) {
+      payload = entry.gz;
+      headers['Content-Encoding'] = 'gzip';
     }
+    headers['Content-Length'] = String(payload.byteLength);
+    return new Response(new Uint8Array(payload), { status: 200, headers });
   });
-  app.use('/*', serveStatic({ root: staticRoot }));
+  // Static files outside /assets/* (favicon, robots, etc.), never intercepting `/` or `/index.html`
+  // so the SPA handler below always injects preloads + inline __WREN_BOOTSTRAP__.
+  const staticHandler = serveStatic({ root: staticRoot });
+  app.use('/*', async (c, next) => {
+    if (c.req.path === '/' || c.req.path === '/index.html') return next();
+    return staticHandler(c, next);
+  });
   app.get('*', (c) => {
-    c.header('Cache-Control', 'no-cache');
-    return c.html(indexHtml);
+    const db = getDb();
+    const reqPath = c.req.path.replace(/\/+$/, '') || '/';
+    const isHome = reqPath === '/' || reqPath === '/home' || reqPath === '/algorithm' || reqPath === '/lab';
+    const tab = c.req.query('tab') === 'following' ? 'following' : 'for_you';
+    const payload = buildBootstrapPayload(c, db, { tab, includeFeed: isHome });
+    // Non-parser-blocking JSON script tag (doesn't wait on CSSOM like executable <script>).
+    const bootstrapTag = `<script id="__wren_bootstrap" type="application/json">${safeInlineJson(payload)}</script>`;
+    const html = indexHtmlBase.replace('</body>', `    ${bootstrapTag}\n  </body>`);
+    c.header('Cache-Control', 'private, no-store');
+    c.header('CDN-Cache-Control', 'no-store');
+    if (linkHeaderValue) c.header('Link', linkHeaderValue);
+    return c.html(html);
   });
 } else {
   app.get('/', (c) =>
@@ -87,10 +327,15 @@ if (DEMO_MODE) {
   }
 }
 
-serve({ fetch: app.fetch, port: PORT, hostname: HOST }, (info) => {
+const server = serve({ fetch: app.fetch, port: PORT, hostname: HOST }, (info) => {
   const ui = hasDist ? 'ui: dist/' : 'ui: not built (vite :5173)';
   const sim = isSimEnabled() ? 'on' : 'off';
   console.log(`wren  http://${HOST}:${info.port}  db: ${path.relative(process.cwd(), DB_PATH)}  ${ui}  sim: ${sim}`);
 });
+
+if ('keepAliveTimeout' in server) {
+  server.keepAliveTimeout = 65_000;
+  server.headersTimeout = 70_000;
+}
 
 export { app };

@@ -20,32 +20,42 @@ const SKIP_MAX_MS = 750;
 
 interface Tracked {
   onRatio: (visible: boolean) => void;
+  onHidden: () => void;
 }
 
-// One observer per page, not one per card: 200 cards would otherwise mean 200
-// observers all firing on the same scroll frame.
+// One IntersectionObserver + one global visibilitychange listener for the whole app,
+// rather than hundreds of per-card listeners firing on every tab hide.
 const tracked = new Map<Element, Tracked>();
 let sharedObserver: IntersectionObserver | null = null;
+let visibilityBound = false;
 
-function observer(): IntersectionObserver | null {
+function ensureSharedListeners(): IntersectionObserver | null {
   if (typeof IntersectionObserver === 'undefined') return null;
-  if (sharedObserver) return sharedObserver;
-  sharedObserver = new IntersectionObserver(
-    (entries) => {
-      for (const entry of entries) {
-        const item = tracked.get(entry.target);
-        if (!item) continue;
-        item.onRatio(entry.isIntersecting && entry.intersectionRatio >= VISIBLE_RATIO);
-      }
-    },
-    { root: null, rootMargin: '0px 0px -12% 0px', threshold: [0, VISIBLE_RATIO, 1] },
-  );
+  if (!sharedObserver) {
+    sharedObserver = new IntersectionObserver(
+      (entries) => {
+        for (const entry of entries) {
+          const item = tracked.get(entry.target);
+          if (!item) continue;
+          item.onRatio(entry.isIntersecting && entry.intersectionRatio >= VISIBLE_RATIO);
+        }
+      },
+      { root: null, rootMargin: '0px 0px -12% 0px', threshold: [0, VISIBLE_RATIO, 1] },
+    );
+  }
+  if (!visibilityBound && typeof document !== 'undefined') {
+    visibilityBound = true;
+    document.addEventListener('visibilitychange', () => {
+      if (!document.hidden) return;
+      for (const item of tracked.values()) item.onHidden();
+    });
+  }
   return sharedObserver;
 }
 
 function track(element: Element, item: Tracked): void {
   tracked.set(element, item);
-  observer()?.observe(element);
+  ensureSharedListeners()?.observe(element);
 }
 
 function untrack(element: Element): void {
@@ -69,10 +79,7 @@ export function useDwellTracker(
 ): void {
   const { postId, authorId, enabled = true } = opts;
   const latest = useRef({ topics: opts.topics, expectedReadMs: opts.expectedReadMs });
-
-  useEffect(() => {
-    latest.current = { topics: opts.topics, expectedReadMs: opts.expectedReadMs };
-  }, [opts.topics, opts.expectedReadMs]);
+  latest.current = { topics: opts.topics, expectedReadMs: opts.expectedReadMs };
 
   useEffect(() => {
     const element = ref.current;
@@ -135,13 +142,11 @@ export function useDwellTracker(
         visible = false;
         settle('viewport');
       },
-    };
-
-    const onVisibilityChange = (): void => {
-      if (!document.hidden) return;
-      if (!visible) return;
-      accumulated += performance.now() - enteredAt;
-      visible = false;
+      onHidden() {
+        if (!visible) return;
+        accumulated += performance.now() - enteredAt;
+        visible = false;
+      },
     };
 
     const onInteraction = (): void => {
@@ -149,14 +154,10 @@ export function useDwellTracker(
     };
 
     track(element, item);
-    element.addEventListener('pointerdown', onInteraction, { passive: true });
-    element.addEventListener('keydown', onInteraction);
-    document.addEventListener('visibilitychange', onVisibilityChange);
+    element.addEventListener('pointerdown', onInteraction, { passive: true, once: true });
 
     return () => {
       element.removeEventListener('pointerdown', onInteraction);
-      element.removeEventListener('keydown', onInteraction);
-      document.removeEventListener('visibilitychange', onVisibilityChange);
       untrack(element);
       if (visible) {
         accumulated += performance.now() - enteredAt;
