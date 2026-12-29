@@ -20,6 +20,28 @@ const app = new Hono();
 
 app.route('/api', api);
 
+app.get('/privacy', (c) =>
+  c.html(`<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Wren Privacy Policy</title>
+  <style>
+    body { font-family: system-ui, -apple-system, sans-serif; max-width: 640px; margin: 48px auto; padding: 0 20px; color: #0f1419; line-height: 1.6; }
+    h1 { font-size: 24px; margin-bottom: 12px; }
+    p { color: #536471; }
+  </style>
+</head>
+<body>
+  <h1>Wren Privacy Policy</h1>
+  <p>When you sign in with Google, Wren uses your basic Google profile information (account ID, display name, email address, and profile picture) solely to create and authenticate your Wren account.</p>
+  <p>Wren stores your posts, follows, likes, bookmarks, and feed preferences in its application database so the service works. We do not sell your data or share it with third parties.</p>
+  <p>To request account or data deletion, contact <a href="mailto:krishnanunnir97@gmail.com">krishnanunnir97@gmail.com</a>.</p>
+</body>
+</html>`),
+);
+
 if (hasDist) {
   const staticRoot = path.relative(process.cwd(), distDir) || '.';
   app.use('/*', serveStatic({ root: staticRoot }));
