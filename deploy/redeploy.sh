@@ -4,10 +4,15 @@ set -euo pipefail
 # Redeploy the current git HEAD of Wren to wren-vm without requiring GitHub
 # credentials on the VM, preserving /opt/wren/.env and /var/lib/wren-data/wren.db.
 
-PROJECT_ID="${GCP_PROJECT_ID:-<GCP_PROJECT_ID>}"
+PROJECT_ID="${GCP_PROJECT_ID:-$(gcloud config get-value project 2>/dev/null || true)}"
 ZONE="${GCP_ZONE:-us-central1-a}"
 INSTANCE="${GCP_INSTANCE:-wren-vm}"
 HEALTH_URL="${WREN_HEALTH_URL:-https://wren.bizzaretor.com/api/health}"
+
+if [[ -z "$PROJECT_ID" ]]; then
+  echo "Error: set GCP_PROJECT_ID or run 'gcloud config set project <PROJECT_ID>'." >&2
+  exit 1
+fi
 
 if [[ -n "$(git status --porcelain)" ]]; then
   echo "Warning: you have uncommitted changes; redeploying committed HEAD ($(git rev-parse --short HEAD))." >&2
