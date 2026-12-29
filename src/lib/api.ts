@@ -159,6 +159,18 @@ export interface OnboardingRequest {
   bio?: string;
 }
 
+export interface SignupRequest {
+  email: string;
+  handle: string;
+  password: string;
+  displayName?: string;
+}
+
+export interface LoginRequest {
+  identifier: string;
+  password: string;
+}
+
 export interface MePatch {
   handle?: string;
   displayName?: string;
@@ -457,6 +469,12 @@ export const api = {
 
   completeOnboarding: (body: OnboardingRequest): Promise<User> =>
     send<User>('POST', '/auth/onboarding', body),
+
+  signup: (body: SignupRequest): Promise<{ user: User }> =>
+    send<{ user: User }>('POST', '/auth/signup', body),
+
+  login: (body: LoginRequest): Promise<{ user: User }> =>
+    send<{ user: User }>('POST', '/auth/login', body),
 
   logout: (): Promise<{ ok: boolean }> => send<{ ok: boolean }>('POST', '/auth/logout', {}),
 

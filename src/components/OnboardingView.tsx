@@ -216,7 +216,7 @@ export function OnboardingView({ user, onComplete, onSignOut }: OnboardingViewPr
             onClick={onSignOut}
             className="text-[13px] font-medium text-[var(--color-ink-secondary)] hover:text-[var(--color-ink)] hover:underline"
           >
-            Use a different Google account
+            Use a different account
           </button>
         </div>
       </div>

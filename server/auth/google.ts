@@ -195,8 +195,23 @@ interface OAuthStatePayload {
 }
 
 function sanitizeNextPath(raw: string | undefined): string {
-  if (!raw || !raw.startsWith('/') || raw.startsWith('//')) return '/home';
-  return raw;
+  if (!raw || !raw.startsWith('/') || raw.startsWith('//') || raw.startsWith('/\\')) {
+    return '/home';
+  }
+  if (/[\x00-\x1f\x7f\\]/.test(raw) || /%(?:0[0-9a-f]|1[0-9a-f]|7f|5c)/i.test(raw)) {
+    return '/home';
+  }
+  try {
+    const decoded = decodeURIComponent(raw);
+    if (!decoded.startsWith('/') || decoded.startsWith('//') || /[\x00-\x1f\x7f\\]/.test(decoded)) {
+      return '/home';
+    }
+    const parsed = new URL(raw, 'https://wren.local');
+    if (parsed.origin !== 'https://wren.local') return '/home';
+    return `${parsed.pathname}${parsed.search}${parsed.hash}` || '/home';
+  } catch {
+    return '/home';
+  }
 }
 
 export function startGoogleOAuth(c: Context): { authorizeUrl: string } | null {
@@ -311,12 +326,39 @@ function sanitizeAvatarUrl(raw: string | undefined): string {
   }
 }
 
-function pickPalette(seed: string): string {
+export function pickPalette(seed: string): string {
   let h = 0;
   for (let i = 0; i < seed.length; i += 1) {
     h = (h * 31 + seed.charCodeAt(i)) >>> 0;
   }
   return AVATAR_PALETTES[h % AVATAR_PALETTES.length];
+}
+
+export function createStarterFollows(db: DatabaseSync, userId: number, now: number): number {
+  const starters = stmt(
+    db,
+    `SELECT id FROM users
+      WHERE id <> ? AND posts_count > 0
+      ORDER BY followers_count DESC, id ASC
+      LIMIT 4`,
+  ).all(userId) as { id: number }[];
+
+  let followed = 0;
+  for (const row of starters) {
+    const targetId = Number(row.id);
+    const res = stmt(
+      db,
+      'INSERT OR IGNORE INTO follows (follower_id, following_id, created_at) VALUES (?, ?, ?)',
+    ).run(userId, targetId, now);
+    if (Number(res.changes) > 0) {
+      followed += 1;
+      stmt(db, 'UPDATE users SET followers_count = followers_count + 1 WHERE id = ?').run(targetId);
+    }
+  }
+  if (followed > 0) {
+    stmt(db, 'UPDATE users SET following_count = ? WHERE id = ?').run(followed, userId);
+  }
+  return followed;
 }
 
 function upsertGoogleUser(db: DatabaseSync, info: GoogleUserInfo): number {
@@ -355,6 +397,32 @@ function upsertGoogleUser(db: DatabaseSync, info: GoogleUserInfo): number {
       return userId;
     }
 
+    // If a verified Google email matches an existing email/password account, link
+    // Google to that existing account instead of creating a duplicate user.
+    if (email && emailVerified === 1) {
+      const existingPw = stmt(
+        db,
+        'SELECT user_id FROM password_credentials WHERE email = ? COLLATE NOCASE',
+      ).get(email) as { user_id: number } | undefined;
+      if (existingPw) {
+        const userId = Number(existingPw.user_id);
+        stmt(
+          db,
+          `INSERT INTO oauth_accounts (
+             provider, provider_user_id, user_id, email, email_verified, avatar_url, created_at, updated_at
+           ) VALUES ('google', ?, ?, ?, ?, ?, ?, ?)`,
+        ).run(info.sub, userId, email, emailVerified, avatarUrl, now, now);
+        if (avatarUrl) {
+          stmt(
+            db,
+            `UPDATE users SET avatar_url = ? WHERE id = ? AND (avatar_url = '' OR avatar_url IS NULL)`,
+          ).run(avatarUrl, userId);
+        }
+        db.exec('COMMIT');
+        return userId;
+      }
+    }
+
     const handle = pickUniqueHandle(db, buildBaseHandle(info));
     const avatarColor = pickPalette(handle);
 
@@ -387,29 +455,7 @@ function upsertGoogleUser(db: DatabaseSync, info: GoogleUserInfo): number {
     ).run(userId, now);
 
     // Follow 4 active accounts so a new user's home feed is populated immediately.
-    const starters = stmt(
-      db,
-      `SELECT id FROM users
-        WHERE id <> ? AND posts_count > 0
-        ORDER BY followers_count DESC, id ASC
-        LIMIT 4`,
-    ).all(userId) as { id: number }[];
-
-    let followed = 0;
-    for (const row of starters) {
-      const targetId = Number(row.id);
-      const res = stmt(
-        db,
-        'INSERT OR IGNORE INTO follows (follower_id, following_id, created_at) VALUES (?, ?, ?)',
-      ).run(userId, targetId, now);
-      if (Number(res.changes) > 0) {
-        followed += 1;
-        stmt(db, 'UPDATE users SET followers_count = followers_count + 1 WHERE id = ?').run(targetId);
-      }
-    }
-    if (followed > 0) {
-      stmt(db, 'UPDATE users SET following_count = ? WHERE id = ?').run(followed, userId);
-    }
+    createStarterFollows(db, userId, now);
 
     db.exec('COMMIT');
     return userId;
@@ -463,7 +509,10 @@ export async function finishGoogleOAuth(
   if (!config) return { ok: false, reason: 'google_not_configured' };
 
   const oauthError = c.req.query('error');
-  if (oauthError) return { ok: false, reason: oauthError };
+  if (oauthError) {
+    readAndClearOAuthState(c);
+    return { ok: false, reason: oauthError };
+  }
 
   const code = c.req.query('code');
   const state = c.req.query('state');

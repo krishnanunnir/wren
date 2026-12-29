@@ -36,14 +36,22 @@ import {
   stmt,
 } from '../db/connection.ts';
 import {
+  createSession,
   finishGoogleOAuth,
   getSessionUserId,
   isAuthRequired,
   isGoogleEnabled,
   resolveViewerId,
   revokeSession,
+  setSessionCookie,
   startGoogleOAuth,
 } from '../auth/google.ts';
+import {
+  authenticateWithPassword,
+  checkAuthRateLimit,
+  registerWithPassword,
+  validateHandle,
+} from '../auth/password.ts';
 import {
   hydrateNotifications,
   hydratePosts,
@@ -273,7 +281,7 @@ function readUser(db: ReturnType<typeof getDb>, userId: Id): User | null {
 function requireViewerId(c: Context, db: ReturnType<typeof getDb>): Id | Response {
   const viewerId = resolveViewerId(c, db);
   if (viewerId === null) {
-    return c.json(errorBody('unauthorized', 'Sign in with Google to continue.'), 401);
+    return c.json(errorBody('unauthorized', 'Sign in to continue.'), 401);
   }
   return viewerId;
 }
@@ -399,48 +407,76 @@ api.get('/auth/google/callback', async (c) => {
   }
 });
 
-const RESERVED_HANDLES = new Set([
-  'home',
-  'explore',
-  'notifications',
-  'bookmarks',
-  'search',
-  'post',
-  'posts',
-  'api',
-  'privacy',
-  'admin',
-  'settings',
-  'algorithm',
-  'lab',
-  'login',
-  'logout',
-  'signin',
-  'signup',
-  'onboarding',
-  'u',
-  'user',
-  'users',
-]);
-
-function validateHandle(raw: string): { ok: true; handle: string } | { ok: false; reason: string } {
-  const handle = raw.trim().replace(/^@/, '').toLowerCase();
-  if (handle.length < 3 || handle.length > 20) {
-    return { ok: false, reason: 'Username must be 3–20 characters.' };
-  }
-  if (!/^[a-z0-9_]+$/.test(handle)) {
-    return { ok: false, reason: 'Use only lowercase letters, numbers, and underscores.' };
-  }
-  if (RESERVED_HANDLES.has(handle)) {
-    return { ok: false, reason: 'That username is reserved.' };
-  }
-  return { ok: true, handle };
+function clientIpOf(c: Context): string {
+  const cfIp = c.req.header('cf-connecting-ip')?.trim();
+  if (cfIp) return cfIp;
+  const xff = c.req.header('x-forwarded-for')?.split(',')[0]?.trim();
+  if (xff) return xff;
+  return 'local';
 }
+
+api.post('/auth/signup', async (c) => {
+  const ip = clientIpOf(c);
+  if (!checkAuthRateLimit(`signup:${ip}`)) {
+    return c.json(errorBody('rate_limited', 'Too many sign-up attempts. Please try again in a few minutes.'), 429);
+  }
+
+  const body = (await c.req.json().catch(() => null)) as Record<string, unknown> | null;
+  if (!body || typeof body !== 'object') {
+    return c.json(errorBody('bad_request', 'body must be a JSON object'), 400);
+  }
+
+  const email = typeof body.email === 'string' ? body.email : '';
+  const handle = typeof body.handle === 'string' ? body.handle : '';
+  const password = typeof body.password === 'string' ? body.password : '';
+  const displayName = typeof body.displayName === 'string' ? body.displayName : undefined;
+
+  const db = getDb();
+  const result = await registerWithPassword(db, { email, handle, password, displayName });
+  if (!result.ok) {
+    return c.json(errorBody(result.code, result.message), result.status);
+  }
+
+  const token = createSession(db, result.userId);
+  setSessionCookie(c, token);
+  const user = readUser(db, result.userId);
+  if (!user) return c.json(errorBody('internal', 'Failed to load created user.'), 500);
+  return c.json({ user }, 201);
+});
+
+api.post('/auth/login', async (c) => {
+  const body = (await c.req.json().catch(() => null)) as Record<string, unknown> | null;
+  if (!body || typeof body !== 'object') {
+    return c.json(errorBody('bad_request', 'body must be a JSON object'), 400);
+  }
+
+  const identifier = typeof body.identifier === 'string' ? body.identifier : '';
+  const password = typeof body.password === 'string' ? body.password : '';
+
+  const ip = clientIpOf(c);
+  const normId = identifier.trim().replace(/^@/, '').toLowerCase() || '_';
+  const idAllowed = checkAuthRateLimit(`login_id:${normId}`);
+  const ipAllowed = checkAuthRateLimit(`login_ip:${ip}`);
+  if (!idAllowed || !ipAllowed) {
+    return c.json(errorBody('rate_limited', 'Too many sign-in attempts. Please try again in a few minutes.'), 429);
+  }
+
+  const db = getDb();
+  const result = await authenticateWithPassword(db, { identifier, password });
+  if (!result.ok) {
+    return c.json(errorBody(result.code, result.message), result.status);
+  }
+
+  const token = createSession(db, result.userId);
+  setSessionCookie(c, token);
+  const user = readUser(db, result.userId);
+  if (!user) return c.json(errorBody('internal', 'Failed to load account.'), 500);
+  return c.json({ user });
+});
 
 api.get('/auth/check-handle', (c) => {
   const db = getDb();
-  const viewerId = requireViewerId(c, db);
-  if (viewerId instanceof Response) return viewerId;
+  const viewerId = resolveViewerId(c, db);
 
   const raw = c.req.query('handle') ?? '';
   const validated = validateHandle(raw);
@@ -452,10 +488,13 @@ api.get('/auth/check-handle', (c) => {
     });
   }
 
-  const taken = stmt(db, 'SELECT id FROM users WHERE handle = ? COLLATE NOCASE AND id <> ?').get(
-    validated.handle,
-    viewerId,
-  );
+  const taken =
+    viewerId !== null
+      ? stmt(db, 'SELECT id FROM users WHERE handle = ? COLLATE NOCASE AND id <> ?').get(
+          validated.handle,
+          viewerId,
+        )
+      : stmt(db, 'SELECT id FROM users WHERE handle = ? COLLATE NOCASE').get(validated.handle);
   if (taken) {
     return c.json({
       available: false,

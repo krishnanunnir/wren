@@ -345,9 +345,33 @@ export function renderSignInHtml(opts: {
   authError: string | null;
   nextPath: string;
   prefetchLinksHtml: string;
+  initialMode?: 'signin' | 'signup';
 }): string {
-  const safeNext = opts.nextPath.startsWith('/') && !opts.nextPath.startsWith('//') ? opts.nextPath : '/home';
-  const loginHref = `/api/auth/google?next=${encodeURIComponent(safeNext === '/' ? '/home' : safeNext)}`;
+  const isSafeNext = (raw: string): string => {
+    if (!raw || !raw.startsWith('/') || raw.startsWith('//') || raw.startsWith('/\\')) return '/home';
+    if (/[\x00-\x1f\x7f\\]/.test(raw) || /%(?:0[0-9a-f]|1[0-9a-f]|7f|5c)/i.test(raw)) return '/home';
+    try {
+      const decoded = decodeURIComponent(raw);
+      if (!decoded.startsWith('/') || decoded.startsWith('//') || /[\x00-\x1f\x7f\\]/.test(decoded)) {
+        return '/home';
+      }
+      const parsed = new URL(raw, 'https://wren.local');
+      if (parsed.origin !== 'https://wren.local') return '/home';
+      const normalized = `${parsed.pathname}${parsed.search}${parsed.hash}`;
+      return normalized === '/' ? '/home' : normalized;
+    } catch {
+      return '/home';
+    }
+  };
+  const targetNext = isSafeNext(opts.nextPath);
+  const isSignup = opts.initialMode === 'signup';
+  const safeNextJson = JSON.stringify(targetNext)
+    .replace(/</g, '\\u003c')
+    .replace(/>/g, '\\u003e')
+    .replace(/&/g, '\\u0026')
+    .replace(/\u2028/g, '\\u2028')
+    .replace(/\u2029/g, '\\u2029');
+  const loginHref = `/api/auth/google?next=${encodeURIComponent(targetNext)}`;
   const errorText = opts.authError
     ? (SIGN_IN_ERRORS[opts.authError] ?? `Sign-in failed (${opts.authError}).`)
     : null;
@@ -359,29 +383,49 @@ export function renderSignInHtml(opts: {
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <meta name="color-scheme" content="light" />
   <meta name="theme-color" content="#F2F3EF" />
-  <link rel="dns-prefetch" href="https://accounts.google.com" />
-  <link rel="preconnect" href="https://accounts.google.com" crossorigin />
+  ${opts.googleEnabled ? '<link rel="dns-prefetch" href="https://accounts.google.com" />\n  <link rel="preconnect" href="https://accounts.google.com" crossorigin />' : ''}
   ${opts.prefetchLinksHtml}
   <title>Sign in — Wren</title>
   <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='8' fill='%230E6B58'/%3E%3Cg transform='translate(5.5 6.8) scale(0.66)'%3E%3Cpath d='M3.6 6.4 L9.9 25.6 L16 9.2 L22.1 25.6 L28.4 6.4' fill='none' stroke='%23ffffff' stroke-width='5.6' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/g%3E%3C/svg%3E" />
   <style>
     :root{color-scheme:light}
     *{box-sizing:border-box}
-    body{margin:0;min-height:100dvh;display:flex;align-items:center;justify-content:center;padding:48px 24px;background:#f2f3ef;color:#141718;font-family:ui-sans-serif,system-ui,-apple-system,"Segoe UI",Roboto,Helvetica,Arial,sans-serif;-webkit-font-smoothing:antialiased}
-    .card{width:100%;max-width:420px;background:#fff;border:1px solid #dfe3dc;border-radius:15px;padding:32px;box-shadow:0 1px 2px rgb(20 23 24/.035),0 4px 12px rgb(20 23 24/.015)}
+    body{margin:0;min-height:100dvh;display:flex;align-items:center;justify-content:center;padding:36px 20px;background:#f2f3ef;color:#141718;font-family:ui-sans-serif,system-ui,-apple-system,"Segoe UI",Roboto,Helvetica,Arial,sans-serif;-webkit-font-smoothing:antialiased}
+    .card{width:100%;max-width:430px;background:#fff;border:1px solid #dfe3dc;border-radius:15px;padding:28px 30px;box-shadow:0 1px 2px rgb(20 23 24/.035),0 4px 12px rgb(20 23 24/.015)}
     .brand{display:flex;align-items:center;gap:10px}
-    .mark{width:36px;height:36px;border-radius:10px;background:linear-gradient(160deg,#117c66 0%,#0b5949 100%);display:grid;place-items:center;box-shadow:0 1px 2px rgb(14 107 88/.28)}
-    .word{font-size:24px;font-weight:800;letter-spacing:-.035em;color:#141718}
-    h1{margin:24px 0 0;font-size:26px;font-weight:700;line-height:1.18;letter-spacing:-.03em;color:#141718}
-    .sub{margin:8px 0 0;font-size:15px;line-height:1.55;color:#4b545c}
-    .err{margin-top:20px;border-radius:12px;border:1px solid rgb(201 48 56/.25);background:#fdecee;padding:10px 14px;font-size:13px;line-height:1.45;color:#a8222a}
-    .cta-wrap{margin-top:24px}
-    .cta{display:flex;align-items:center;justify-content:center;gap:12px;width:100%;height:48px;padding:0 20px;border-radius:11px;border:1px solid #c8cfc4;background:#fff;color:#141718;font-size:15px;font-weight:600;text-decoration:none;box-shadow:0 1px 2px rgb(20 23 24/.04);transition:border-color .14s ease,background-color .14s ease,transform .09s ease}
+    .mark{width:34px;height:34px;border-radius:9px;background:linear-gradient(160deg,#117c66 0%,#0b5949 100%);display:grid;place-items:center;box-shadow:0 1px 2px rgb(14 107 88/.28)}
+    .word{font-size:22px;font-weight:800;letter-spacing:-.035em;color:#141718}
+    h1{margin:20px 0 0;font-size:24px;font-weight:700;line-height:1.18;letter-spacing:-.03em;color:#141718}
+    .sub{margin:6px 0 0;font-size:14.5px;line-height:1.5;color:#4b545c}
+    .tabs{margin-top:20px;display:grid;grid-template-columns:1fr 1fr;gap:4px;padding:4px;border-radius:11px;border:1px solid #dfe3dc;background:#f2f3ef}
+    .tab{height:34px;border:0;border-radius:8px;background:transparent;color:#4b545c;font:600 13.5px/1 inherit;cursor:pointer;transition:background-color .14s ease,color .14s ease}
+    .tab[aria-selected="true"]{background:#fff;color:#141718;box-shadow:0 1px 2px rgb(20 23 24/.06),0 0 0 1px rgb(20 23 24/.04)}
+    .err{margin-top:16px;border-radius:11px;border:1px solid rgb(201 48 56/.25);background:#fdecee;padding:10px 13px;font-size:13px;line-height:1.45;color:#a8222a}
+    .err[hidden]{display:none}
+    .cta-wrap{margin-top:18px}
+    .cta{display:flex;align-items:center;justify-content:center;gap:11px;width:100%;height:44px;padding:0 18px;border-radius:10px;border:1px solid #c8cfc4;background:#fff;color:#141718;font-size:14.5px;font-weight:600;text-decoration:none;box-shadow:0 1px 2px rgb(20 23 24/.04);transition:border-color .14s ease,background-color .14s ease,transform .09s ease}
     .cta:hover{border-color:#bcdfd4;background:#f6f7f4}
     .cta:active{transform:scale(.99)}
-    .cta:focus-visible{outline:2px solid #0e6b58;outline-offset:2px}
-    .unconf{border-radius:12px;border:1px solid #dfe3dc;background:#e9ece6;padding:12px 16px;font-size:13px;line-height:1.5;color:#4b545c}
-    .note{margin:20px 0 0;font-size:12px;line-height:1.6;color:#4b545c}
+    .cta:focus-visible,.submit:focus-visible,.tab:focus-visible{outline:2px solid #0e6b58;outline-offset:2px}
+    .div{margin:16px 0;display:flex;align-items:center;gap:10px;font-size:12px;color:#606a73}
+    .div::before,.div::after{content:"";flex:1;height:1px;background:#dfe3dc}
+    form{display:flex;flex-direction:column;gap:13px;margin-top:16px}
+    form[hidden]{display:none}
+    .field label{display:block;font-size:13px;font-weight:600;color:#141718;margin-bottom:5px}
+    .field .opt{font-weight:400;color:#606a73}
+    .inp{width:100%;height:42px;padding:0 12px;border-radius:10px;border:1px solid #c8cfc4;background:#fff;color:#141718;font:400 14.5px/1 inherit;outline:none;transition:border-color .14s ease,box-shadow .14s ease}
+    .inp:focus{border-color:#0e6b58;box-shadow:0 0 0 3px #e6f3ef}
+    .handle-box{display:flex;align-items:center;height:42px;padding:0 12px;border-radius:10px;border:1px solid #c8cfc4;background:#fff;transition:border-color .14s ease,box-shadow .14s ease}
+    .handle-box:focus-within{border-color:#0e6b58;box-shadow:0 0 0 3px #e6f3ef}
+    .handle-box span{color:#606a73;font-size:14.5px;user-select:none}
+    .handle-box input{border:0;outline:none;background:transparent;width:100%;height:100%;margin-left:3px;font:400 14.5px/1 inherit;color:#141718}
+    .hint{margin-top:4px;min-height:16px;font-size:12px;color:#606a73}
+    .hint.ok{color:#0e6b58;font-weight:600}
+    .hint.bad{color:#a8222a;font-weight:600}
+    .submit{margin-top:4px;height:44px;width:100%;border:0;border-radius:10px;background:#0e6b58;color:#fff;font:700 14.5px/1 inherit;cursor:pointer;transition:background-color .14s ease,opacity .14s ease}
+    .submit:hover{background:#0b5949}
+    .submit:disabled{opacity:.55;cursor:not-allowed}
+    .note{margin:18px 0 0;font-size:12px;line-height:1.55;color:#4b545c}
     .note a{color:#095243;font-weight:600;text-decoration:none}
     .note a:hover{text-decoration:underline}
   </style>
@@ -390,22 +434,125 @@ export function renderSignInHtml(opts: {
   <main class="card">
     <div class="brand">
       <span class="mark" aria-hidden="true">
-        <svg width="20" height="20" viewBox="0 0 32 32" fill="none"><path d="M4.5 7.5L10.5 24.5L16 10.5L21.5 24.5L27.5 7.5" stroke="#fff" stroke-width="4" stroke-linecap="round" stroke-linejoin="round"/></svg>
+        <svg width="19" height="19" viewBox="0 0 32 32" fill="none"><path d="M4.5 7.5L10.5 24.5L16 10.5L21.5 24.5L27.5 7.5" stroke="#fff" stroke-width="4" stroke-linecap="round" stroke-linejoin="round"/></svg>
       </span>
       <span class="word">Wren</span>
     </div>
-    <h1>Sign in to join the feed</h1>
-    <p class="sub">Post, reply, follow people, and get a real-time feed ranked around what you actually read.</p>
-    ${errorText ? `<div role="alert" class="err">${escapeHtml(errorText)}</div>` : ''}
-    <div class="cta-wrap">
-      ${
-        opts.googleEnabled
-          ? `<a class="cta" href="${escapeHtml(loginHref)}"><svg width="20" height="20" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path fill="#4285F4" d="M23.49 12.27c0-.79-.07-1.55-.2-2.27H12v4.3h6.44a5.5 5.5 0 0 1-2.39 3.61v3h3.87c2.26-2.08 3.57-5.15 3.57-8.64Z"/><path fill="#34A853" d="M12 24c3.24 0 5.95-1.07 7.93-2.91l-3.87-3c-1.07.72-2.44 1.14-4.06 1.14-3.12 0-5.77-2.11-6.72-4.95H1.28v3.1A12 12 0 0 0 12 24Z"/><path fill="#FBBC05" d="M5.28 14.28A7.2 7.2 0 0 1 4.9 12c0-.79.14-1.56.38-2.28v-3.1H1.28A12 12 0 0 0 0 12c0 1.94.46 3.77 1.28 5.38l4-3.1Z"/><path fill="#EA4335" d="M12 4.77c1.76 0 3.34.61 4.58 1.8l3.44-3.44C17.95 1.19 15.24 0 12 0A12 12 0 0 0 1.28 6.62l4 3.1c.95-2.84 3.6-4.95 6.72-4.95Z"/></svg><span>Continue with Google</span></a>`
-          : `<div class="unconf">Google Sign-In is not configured yet. Set <code>GOOGLE_CLIENT_ID</code> and <code>GOOGLE_CLIENT_SECRET</code> in the server environment to enable sign-in.</div>`
-      }
+    <h1 id="auth-heading">${isSignup ? 'Create your Wren account' : 'Sign in to Wren'}</h1>
+    <p id="auth-sub" class="sub">Post, reply, follow people, and get a real-time feed ranked around what you actually read.</p>
+
+    <div class="tabs" role="tablist" aria-label="Authentication mode">
+      <button type="button" role="tab" id="tab-signin" class="tab" aria-selected="${isSignup ? 'false' : 'true'}" aria-controls="form-signin">Sign in</button>
+      <button type="button" role="tab" id="tab-signup" class="tab" aria-selected="${isSignup ? 'true' : 'false'}" aria-controls="form-signup">Create account</button>
     </div>
-    <p class="note">Your Google name and photo create your Wren profile. You can customize your handle and bio any time. <a href="/privacy">Privacy Policy</a></p>
+
+    <div id="auth-err" role="alert" class="err"${errorText ? '' : ' hidden'}>${errorText ? escapeHtml(errorText) : ''}</div>
+
+    ${
+      opts.googleEnabled
+        ? `<div class="cta-wrap"><a class="cta" href="${escapeHtml(loginHref)}"><svg width="19" height="19" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path fill="#4285F4" d="M23.49 12.27c0-.79-.07-1.55-.2-2.27H12v4.3h6.44a5.5 5.5 0 0 1-2.39 3.61v3h3.87c2.26-2.08 3.57-5.15 3.57-8.64Z"/><path fill="#34A853" d="M12 24c3.24 0 5.95-1.07 7.93-2.91l-3.87-3c-1.07.72-2.44 1.14-4.06 1.14-3.12 0-5.77-2.11-6.72-4.95H1.28v3.1A12 12 0 0 0 12 24Z"/><path fill="#FBBC05" d="M5.28 14.28A7.2 7.2 0 0 1 4.9 12c0-.79.14-1.56.38-2.28v-3.1H1.28A12 12 0 0 0 0 12c0 1.94.46 3.77 1.28 5.38l4-3.1Z"/><path fill="#EA4335" d="M12 4.77c1.76 0 3.34.61 4.58 1.8l3.44-3.44C17.95 1.19 15.24 0 12 0A12 12 0 0 0 1.28 6.62l4 3.1c.95-2.84 3.6-4.95 6.72-4.95Z"/></svg><span>Continue with Google</span></a></div><div class="div">or with email</div>`
+        : ''
+    }
+
+    <form id="form-signin"${isSignup ? ' hidden' : ''} novalidate>
+      <div class="field">
+        <label for="si-id">Email or username</label>
+        <input id="si-id" name="identifier" type="text" class="inp" autocomplete="username" placeholder="you@example.com or @handle" required />
+      </div>
+      <div class="field">
+        <label for="si-pw">Password</label>
+        <input id="si-pw" name="password" type="password" class="inp" autocomplete="current-password" placeholder="Your password" required />
+      </div>
+      <button type="submit" class="submit">Sign in</button>
+    </form>
+
+    <form id="form-signup"${isSignup ? '' : ' hidden'} novalidate>
+      <div class="field">
+        <label for="su-email">Email</label>
+        <input id="su-email" name="email" type="email" class="inp" autocomplete="email" placeholder="you@example.com" required />
+      </div>
+      <div class="field">
+        <label for="su-handle">Username</label>
+        <div class="handle-box">
+          <span>@</span>
+          <input id="su-handle" name="handle" type="text" autocomplete="username" spellcheck="false" maxlength="20" placeholder="yourname" required />
+        </div>
+        <div id="su-handle-hint" class="hint">3–20 lowercase letters, numbers, or underscores</div>
+      </div>
+      <div class="field">
+        <label for="su-name">Display name <span class="opt">(optional)</span></label>
+        <input id="su-name" name="displayName" type="text" class="inp" autocomplete="name" maxlength="50" placeholder="How people see you" />
+      </div>
+      <div class="field">
+        <label for="su-pw">Password</label>
+        <input id="su-pw" name="password" type="password" class="inp" autocomplete="new-password" minlength="8" maxlength="128" placeholder="At least 8 characters" required />
+      </div>
+      <button type="submit" class="submit">Create account</button>
+    </form>
+
+    <p class="note">You can customize your handle and profile any time. <a href="/privacy">Privacy Policy</a></p>
   </main>
+  <script>
+  (function(){
+    var nextPath=${safeNextJson};
+    var tIn=document.getElementById('tab-signin'),tUp=document.getElementById('tab-signup');
+    var fIn=document.getElementById('form-signin'),fUp=document.getElementById('form-signup');
+    var err=document.getElementById('auth-err'),hd=document.getElementById('auth-heading');
+    var hInp=document.getElementById('su-handle'),hHint=document.getElementById('su-handle-hint');
+    function showErr(m){if(!m){err.hidden=true;err.textContent='';return;}err.textContent=m;err.hidden=false;}
+    function setMode(m){
+      var up=m==='signup';
+      tIn.setAttribute('aria-selected',String(!up));
+      tUp.setAttribute('aria-selected',String(up));
+      fIn.hidden=up;fUp.hidden=!up;
+      hd.textContent=up?'Create your Wren account':'Sign in to Wren';
+      showErr('');
+    }
+    tIn.addEventListener('click',function(){setMode('signin');});
+    tUp.addEventListener('click',function(){setMode('signup');});
+    if(location.hash==='#signup'||new URLSearchParams(location.search).get('mode')==='signup')setMode('signup');
+    var hTimer=null,hSeq=0;
+    hInp.addEventListener('input',function(){
+      var v=hInp.value.replace(/^@/,'').toLowerCase().replace(/[^a-z0-9_]/g,'').slice(0,20);
+      if(hInp.value!==v)hInp.value=v;
+      clearTimeout(hTimer);
+      var seq=++hSeq;
+      if(!v){hHint.className='hint';hHint.textContent='3–20 lowercase letters, numbers, or underscores';return;}
+      if(v.length<3){hHint.className='hint bad';hHint.textContent='Must be at least 3 characters.';return;}
+      hHint.className='hint';hHint.textContent='Checking availability…';
+      hTimer=setTimeout(function(){
+        fetch('/api/auth/check-handle?handle='+encodeURIComponent(v),{headers:{Accept:'application/json'}})
+          .then(function(r){return r.json();})
+          .then(function(d){
+            if(seq!==hSeq)return;
+            if(d.available){hHint.className='hint ok';hHint.textContent='@'+d.normalized+' is available';}
+            else{hHint.className='hint bad';hHint.textContent=d.reason||'Username is not available.';}
+          }).catch(function(){});
+      },220);
+    });
+    async function postJson(url,body,btn,busyText,idleText){
+      showErr('');btn.disabled=true;btn.textContent=busyText;
+      try{
+        var r=await fetch(url,{method:'POST',headers:{'Content-Type':'application/json',Accept:'application/json'},body:JSON.stringify(body)});
+        var d=await r.json().catch(function(){return{};});
+        if(!r.ok){showErr((d.error&&d.error.message)||'Something went wrong. Please try again.');btn.disabled=false;btn.textContent=idleText;return;}
+        location.assign(nextPath);
+      }catch(e){showErr('Could not reach Wren. Please try again.');btn.disabled=false;btn.textContent=idleText;}
+    }
+    fIn.addEventListener('submit',function(e){
+      e.preventDefault();
+      var id=document.getElementById('si-id').value.trim(),pw=document.getElementById('si-pw').value;
+      if(!id||!pw){showErr('Enter your email or username and password.');return;}
+      postJson('/api/auth/login',{identifier:id,password:pw},fIn.querySelector('.submit'),'Signing in…','Sign in');
+    });
+    fUp.addEventListener('submit',function(e){
+      e.preventDefault();
+      var email=document.getElementById('su-email').value.trim(),handle=hInp.value.trim(),name=document.getElementById('su-name').value.trim(),pw=document.getElementById('su-pw').value;
+      if(!email||!handle||!pw){showErr('Email, username, and password are required.');return;}
+      postJson('/api/auth/signup',{email:email,handle:handle,displayName:name||undefined,password:pw},fUp.querySelector('.submit'),'Creating account…','Create account');
+    });
+  })();
+  </script>
 </body>
 </html>`;
 }

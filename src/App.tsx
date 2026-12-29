@@ -740,6 +740,11 @@ export default function App() {
           googleEnabled={authSession.googleEnabled}
           authError={authError}
           nextPath={nextPath === '/' ? '/home' : nextPath}
+          onAuthSuccess={() => {
+            clearSwAuthCache();
+            invalidateCache();
+            void boot();
+          }}
         />
       );
     }

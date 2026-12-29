@@ -196,30 +196,45 @@ self.addEventListener('fetch', (event) => {
     !url.searchParams.has('next')
   ) {
     const cacheKey = new Request(self.location.origin + '/__wren_home_shell__');
+    let resolveBg;
+    const bgDone = new Promise((r) => {
+      resolveBg = r;
+    });
+    event.waitUntil(bgDone);
     event.respondWith(
-      caches.open(SHELL_CACHE).then(async (cache) => {
-        const hit = await cache.match(cacheKey);
-        if (hit) {
-          event.waitUntil(refreshShell(req, cacheKey));
-          return hit;
-        }
-        const res = await fetch(req);
-        if (res.ok && res.headers.get('x-wren-auth') === '1') {
-          const clone = res.clone();
-          event.waitUntil(
-            clone.text().then((html) => {
-              const marked = html.replace('</head>', '<meta name="wren-sw-stale" content="1" /></head>');
-              const headers = new Headers(clone.headers);
-              headers.delete('content-encoding');
-              headers.delete('content-length');
-              return cache.put(cacheKey, new Response(marked, { status: 200, headers }));
-            }).catch(() => undefined),
-          );
-        } else if (res.headers.get('x-wren-auth') === '0') {
-          event.waitUntil(caches.delete(SHELL_CACHE));
-        }
-        return res;
-      }),
+      caches
+        .open(SHELL_CACHE)
+        .then(async (cache) => {
+          const hit = await cache.match(cacheKey);
+          if (hit) {
+            void refreshShell(req, cacheKey).finally(resolveBg);
+            return hit;
+          }
+          const res = await fetch(req);
+          if (res.ok && res.headers.get('x-wren-auth') === '1') {
+            const clone = res.clone();
+            void clone
+              .text()
+              .then((html) => {
+                const marked = html.replace('</head>', '<meta name="wren-sw-stale" content="1" /></head>');
+                const headers = new Headers(clone.headers);
+                headers.delete('content-encoding');
+                headers.delete('content-length');
+                return cache.put(cacheKey, new Response(marked, { status: 200, headers }));
+              })
+              .catch(() => undefined)
+              .finally(resolveBg);
+          } else if (res.headers.get('x-wren-auth') === '0') {
+            void caches.delete(SHELL_CACHE).catch(() => undefined).finally(resolveBg);
+          } else {
+            resolveBg();
+          }
+          return res;
+        })
+        .catch((err) => {
+          resolveBg();
+          throw err;
+        }),
     );
   }
 });
@@ -437,7 +452,9 @@ if (hasDist) {
       c.header('X-Wren-Auth', '0');
       const rawUrl = new URL(c.req.url);
       const authError = rawUrl.searchParams.get('auth_error');
+      const initialMode = rawUrl.searchParams.get('mode') === 'signup' ? 'signup' : 'signin';
       rawUrl.searchParams.delete('auth_error');
+      rawUrl.searchParams.delete('mode');
       const nextPath = `${rawUrl.pathname}${rawUrl.search}` || '/home';
       return c.html(
         renderSignInHtml({
@@ -445,6 +462,7 @@ if (hasDist) {
           authError,
           nextPath,
           prefetchLinksHtml,
+          initialMode,
         }),
       );
     }

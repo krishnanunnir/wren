@@ -2,7 +2,7 @@ import { readFileSync } from 'node:fs';
 import path from 'node:path';
 import type { DatabaseSync } from 'node:sqlite';
 
-const SCHEMA_VERSION = 3;
+const SCHEMA_VERSION = 4;
 const SCHEMA_PATH = path.resolve(import.meta.dirname, 'schema.sql');
 
 /**
@@ -23,6 +23,7 @@ const SENTINELS = [
   'posts_fts',
   'posts_fts_ai',
   'oauth_accounts',
+  'password_credentials',
   'sessions',
 ];
 
