@@ -45,6 +45,7 @@ if ! command -v docker >/dev/null 2>&1; then
   curl -fsSL https://get.docker.com | sh
 fi
 mkdir -p /opt/wren /var/lib/wren-data
+chown -R 1000:1000 /var/lib/wren-data
 '
 fi
 
