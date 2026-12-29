@@ -569,19 +569,6 @@ function PostCardImpl({
               />
             )}
 
-            {!hideThreadLink && post.threadLength !== undefined && post.threadLength > 1 && (
-              <button
-                type="button"
-                onClick={(event) => {
-                  stop(event);
-                  openThread();
-                }}
-                className="mt-2 block text-left text-base text-brand-ink hover:underline"
-              >
-                Show this thread ({post.threadLength} posts)
-              </button>
-            )}
-
             <ActionBar
               post={post}
               variant={compact ? 'timeline' : 'detail'}
