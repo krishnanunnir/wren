@@ -1,6 +1,7 @@
 {
   "name": "wren",
   "version": "1.0.0",
+  "license": "MIT",
   "private": true,
   "type": "module",
   "description": "Wren — fast, light-theme Twitter-style social feed with a real-time multi-stage ranking engine.",

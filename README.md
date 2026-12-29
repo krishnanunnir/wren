@@ -71,3 +71,8 @@ Two provisioning scripts are included under `deploy/`:
    GCP_PROJECT_ID=<your-project-id> ./deploy/gcp-cloudrun.sh
    ```
    Builds the included `Dockerfile` (`node:26-slim`) and deploys with `--max-instances 1` and 3600s SSE timeout.
+
+## License
+
+- **Source code:** Licensed under the [MIT License](LICENSE).
+- **Data, authored seed content, and brand assets:** Copyright © 2026 Krishnanunni R. All Rights Reserved — see [DATA_LICENSE.md](DATA_LICENSE.md). You are free to fork, modify, and self-host the code under MIT with your own data and branding.
