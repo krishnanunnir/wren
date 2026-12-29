@@ -4,6 +4,7 @@ import type {
   AlgorithmProfile,
   AuthSession,
   CreatePostRequest,
+  FeedResponse,
   FeedTab,
   Id,
   Notification,
@@ -101,6 +102,7 @@ export default function App() {
     return params.get('auth_error');
   });
   const [currentUser, setCurrentUser] = useState<User | null>(null);
+  const [initialFeed, setInitialFeed] = useState<FeedResponse | null>(null);
   const [profile, setProfile] = useState<AlgorithmProfile | null>(null);
   const [trends, setTrends] = useState<TrendItem[]>([]);
   const [whoToFollow, setWhoToFollow] = useState<User[]>([]);
@@ -162,51 +164,35 @@ export default function App() {
     return () => window.removeEventListener('popstate', onPop);
   }, []);
 
-  // ---------- boot ----------
+  // ---------- boot (single round-trip) ----------
   const boot = useCallback(async () => {
     setBootError(null);
-    let session: AuthSession;
     try {
-      session = await api.getAuthSession();
+      const data = await api.getBootstrap(tabRef.current);
+      setAuthSession(data.session);
+
+      if (!data.session.user) {
+        setCurrentUser(null);
+        setInitialFeed(null);
+        return;
+      }
+
+      if (window.location.search.includes('auth_error=')) {
+        const url = new URL(window.location.href);
+        url.searchParams.delete('auth_error');
+        window.history.replaceState({}, '', `${url.pathname}${url.search}`);
+        setAuthError(null);
+      }
+
+      setCurrentUser(data.session.user);
+      setInitialFeed(data.feed);
+      setTrends(data.explore?.trends ?? []);
+      setWhoToFollow(data.whoToFollow);
+      setProfile(data.profile);
+      setSimEnabled(data.profile?.settings.simEnabled ?? false);
+      setUnreadCount(data.unreadCount);
     } catch {
       setBootError('Wren could not reach its API.');
-      return;
-    }
-
-    setAuthSession(session);
-
-    if (!session.user) {
-      setCurrentUser(null);
-      return;
-    }
-
-    if (window.location.search.includes('auth_error=')) {
-      const url = new URL(window.location.href);
-      url.searchParams.delete('auth_error');
-      window.history.replaceState({}, '', `${url.pathname}${url.search}`);
-      setAuthError(null);
-    }
-
-    try {
-      const [explore, suggestions, algorithm] = await Promise.all([
-        api.getExplore(),
-        api.getWhoToFollow(),
-        api.getAlgorithmProfile(),
-      ]);
-      setCurrentUser(session.user);
-      setTrends(explore.trends);
-      setWhoToFollow(suggestions.users);
-      setProfile(algorithm);
-      setSimEnabled(algorithm.settings.simEnabled);
-    } catch {
-      setBootError('Wren could not reach its API.');
-      return;
-    }
-    try {
-      const notifications = await api.getNotifications();
-      setUnreadCount(notifications.unreadCount);
-    } catch {
-      setUnreadCount(0);
     }
   }, []);
 
@@ -609,6 +595,7 @@ export default function App() {
           key={route.tab}
           currentUser={currentUser}
           tab={route.tab}
+          initialFeed={initialFeed && initialFeed.tab === route.tab ? initialFeed : null}
           onTabChange={changeTab}
           pendingCount={pendingCounts[route.tab]}
           takePending={takePending}

@@ -3,6 +3,7 @@ import type { ReactNode } from 'react';
 import { flushSync } from 'react-dom';
 import type {
   CreatePostRequest,
+  FeedResponse,
   FeedTab,
   FeedTiming,
   Id,
@@ -54,6 +55,7 @@ interface ToastAction {
 export interface HomeViewProps {
   currentUser: User;
   tab: FeedTab;
+  initialFeed?: FeedResponse | null;
   onTabChange: (tab: FeedTab) => void;
   pendingCount: number;
   takePending: () => Post[];
@@ -186,6 +188,7 @@ function HiddenPostRow({ label, onUndo }: { label: string; onUndo: () => void })
 export function HomeView({
   currentUser,
   tab,
+  initialFeed,
   onTabChange,
   pendingCount,
   takePending,
@@ -195,10 +198,10 @@ export function HomeView({
   onToast,
   onCreatePost,
 }: HomeViewProps) {
-  const [items, setItems] = useState<Post[]>([]);
-  const [cursor, setCursor] = useState<string | null>(null);
-  const [timing, setTiming] = useState<FeedTiming | null>(null);
-  const [loading, setLoading] = useState(true);
+  const [items, setItems] = useState<Post[]>(() => initialFeed?.items ?? []);
+  const [cursor, setCursor] = useState<string | null>(() => initialFeed?.nextCursor ?? null);
+  const [timing, setTiming] = useState<FeedTiming | null>(() => initialFeed?.timing ?? null);
+  const [loading, setLoading] = useState<boolean>(() => !initialFeed);
   const [loadingMore, setLoadingMore] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [hidden, setHidden] = useState<Set<Id>>(() => new Set<Id>());
@@ -208,6 +211,7 @@ export function HomeView({
   const sentinelRef = useRef<HTMLDivElement | null>(null);
   const restoredRef = useRef(false);
   const tunedTimer = useRef<number | null>(null);
+  const usedInitialFeedRef = useRef(Boolean(initialFeed));
 
   const merged = useMemo(() => applyOverrides(items, overrides), [items, overrides]);
   const atEnd = !cursor && !loading;
@@ -234,6 +238,10 @@ export function HomeView({
   }, [tab]);
 
   useEffect(() => {
+    if (usedInitialFeedRef.current) {
+      usedInitialFeedRef.current = false;
+      return;
+    }
     void load();
   }, [load]);
 

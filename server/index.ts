@@ -4,17 +4,20 @@ import { serve } from '@hono/node-server';
 import { serveStatic } from '@hono/node-server/serve-static';
 import { Hono } from 'hono';
 
-import { DB_PATH, getDb } from './db/connection.ts';
+import { DB_PATH, getDb, setCurrentUserId, stmt } from './db/connection.ts';
+import { isGoogleEnabled } from './auth/google.ts';
 import { seedDatabase } from './seed/run-seed.ts';
 import { isSimEnabled, startSimulator } from './engine/simulator.ts';
 import { api } from './routes/api.ts';
 
 const PORT = Number.parseInt(process.env.PORT ?? '3001', 10) || 3001;
 const HOST = process.env.HOST ?? (process.env.NODE_ENV === 'production' ? '0.0.0.0' : '127.0.0.1');
+const DEMO_MODE = process.env.WREN_DEMO === '1';
 
 const distDir = path.resolve(import.meta.dirname, '../dist');
 const indexHtmlPath = path.join(distDir, 'index.html');
 const hasDist = existsSync(indexHtmlPath);
+const indexHtml = hasDist ? readFileSync(indexHtmlPath, 'utf8') : '';
 
 const app = new Hono();
 
@@ -44,8 +47,18 @@ app.get('/privacy', (c) =>
 
 if (hasDist) {
   const staticRoot = path.relative(process.cwd(), distDir) || '.';
+  // Vite outputs content-hashed filenames under /assets/*, safe to cache forever.
+  app.use('/assets/*', async (c, next) => {
+    await next();
+    if (c.res.status === 200) {
+      c.res.headers.set('Cache-Control', 'public, max-age=31536000, immutable');
+    }
+  });
   app.use('/*', serveStatic({ root: staticRoot }));
-  app.get('*', (c) => c.html(readFileSync(indexHtmlPath, 'utf8')));
+  app.get('*', (c) => {
+    c.header('Cache-Control', 'no-cache');
+    return c.html(indexHtml);
+  });
 } else {
   app.get('/', (c) =>
     c.text('Wren API is up. Run `npm run build` to serve the UI from dist/, or use the Vite dev server on :5173.'),
@@ -53,8 +66,26 @@ if (hasDist) {
 }
 
 const db = getDb();
-await seedDatabase(db);
-startSimulator(db);
+if (DEMO_MODE) {
+  await seedDatabase(db);
+  startSimulator(db);
+} else if (!isGoogleEnabled()) {
+  // Local dev without Google OAuth: ensure one minimal local account exists (no fake posts).
+  const count = stmt(db, 'SELECT COUNT(*) AS n FROM users').get() as { n: number } | undefined;
+  if (Number(count?.n ?? 0) === 0) {
+    const now = Date.now();
+    const info = stmt(
+      db,
+      `INSERT INTO users (
+         handle, display_name, bio, location, website,
+         avatar_seed, avatar_color, avatar_url, banner_color,
+         verified_type, followers_count, following_count, posts_count,
+         joined_at, is_me, persona_topics_json, persona_style, quality_score
+       ) VALUES ('you', 'You', '', '', '', 'you', 'deep-teal', '', '#0f172a', 'none', 0, 0, 0, ?, 1, '[]', 'human', 0.65)`,
+    ).run(now);
+    setCurrentUserId(db, Number(info.lastInsertRowid));
+  }
+}
 
 serve({ fetch: app.fetch, port: PORT, hostname: HOST }, (info) => {
   const ui = hasDist ? 'ui: dist/' : 'ui: not built (vite :5173)';

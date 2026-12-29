@@ -16,6 +16,7 @@ import type {
   AlgorithmSettings,
   ApiError,
   AuthSession,
+  BootstrapResponse,
   CreatePostRequest,
   ExploreResponse,
   FeedResponse,
@@ -385,8 +386,11 @@ function userPath(handle: string, tab: UserTab, cursor?: string | null): string 
 }
 
 export const api = {
-  /* ---------- auth ---------- */
+  /* ---------- auth & bootstrap ---------- */
   getAuthSession: (): Promise<AuthSession> => get<AuthSession>('/auth/session'),
+
+  getBootstrap: (tab?: FeedTab): Promise<BootstrapResponse> =>
+    get<BootstrapResponse>(`/bootstrap${qs({ tab })}`),
 
   logout: (): Promise<{ ok: boolean }> => send<{ ok: boolean }>('POST', '/auth/logout', {}),
 

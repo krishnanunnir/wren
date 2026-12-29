@@ -255,6 +255,50 @@ api.get('/auth/session', (c) => {
   });
 });
 
+// Single-round-trip boot payload: session + feed + explore + suggestions + profile + unreadCount.
+api.get('/bootstrap', (c) => {
+  const db = getDb();
+  const sessionUserId = getSessionUserId(c, db);
+  const viewerId = resolveViewerId(c, db);
+  const user = viewerId !== null ? readUser(db, viewerId) : null;
+  const session = {
+    authenticated: sessionUserId !== null,
+    googleEnabled: isGoogleEnabled(),
+    authRequired: isAuthRequired(),
+    user,
+  };
+  if (viewerId === null || !user) {
+    return c.json({
+      session,
+      feed: null,
+      explore: null,
+      whoToFollow: [],
+      profile: null,
+      unreadCount: 0,
+    });
+  }
+
+  const tabRaw = c.req.query('tab');
+  const tab: FeedTab = tabRaw === 'following' ? 'following' : 'for_you';
+  const feed: FeedResponse =
+    tab === 'following'
+      ? getFollowingFeed(db, viewerId, { limit: 20, cursor: null })
+      : getForYouFeed(db, viewerId, { limit: 20, cursor: null, topic: null });
+  const explore: ExploreResponse = getExploreData(db, viewerId);
+  const whoToFollow: User[] = getWhoToFollow(db, viewerId, 5);
+  const profile: AlgorithmProfile = getAlgorithmProfile(db, viewerId);
+  const unread = unreadCount(db, viewerId);
+
+  return c.json({
+    session,
+    feed,
+    explore,
+    whoToFollow,
+    profile,
+    unreadCount: unread,
+  });
+});
+
 api.get('/auth/google', (c) => {
   const started = startGoogleOAuth(c);
   if (!started) {

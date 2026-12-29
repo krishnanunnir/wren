@@ -369,3 +369,12 @@ export interface AuthSession {
   authRequired: boolean;
   user: User | null;
 }
+
+export interface BootstrapResponse {
+  session: AuthSession;
+  feed: FeedResponse | null;
+  explore: ExploreResponse | null;
+  whoToFollow: User[];
+  profile: AlgorithmProfile | null;
+  unreadCount: number;
+}

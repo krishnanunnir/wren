@@ -2368,10 +2368,27 @@ export function getWhoToFollow(a: DatabaseSync | Id, b?: Id | number, c?: number
     const t = topicHits.get(id) ?? 0;
     scored.push({ id, score: m + 0.6 * t + (m > 0 && t > 0 ? 0.35 : 0) });
   }
-  if (scored.length === 0) return [];
   scored.sort((x, y) => y.score - x.score);
 
   const ids = scored.slice(0, cap).map((s) => s.id);
+  if (ids.length < cap) {
+    // Fallback for real-user networks with no 2-hop graph yet: suggest other recently joined accounts.
+    const picked = new Set<Id>([viewerId, ...following, ...profile.mutedAuthors, ...ids]);
+    const recent = all<{ id: number }>(
+      db,
+      `SELECT id FROM users WHERE id <> ? ORDER BY posts_count DESC, joined_at DESC LIMIT ?`,
+      viewerId,
+      cap + picked.size,
+    );
+    for (const r of recent) {
+      const id = Number(r.id);
+      if (picked.has(id)) continue;
+      picked.add(id);
+      ids.push(id);
+      if (ids.length >= cap) break;
+    }
+  }
+  if (ids.length === 0) return [];
   let users = new Map<Id, User>();
   try {
     users = hydrateUsers(db, ids, viewerId);
