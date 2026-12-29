@@ -1,0 +1,91 @@
+name: Deploy to Wren VM
+
+on:
+  push:
+    branches:
+      - main
+    paths-ignore:
+      - 'README.md'
+      - '**.md'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  id-token: write
+
+concurrency:
+  group: deploy-production
+  cancel-in-progress: false
+
+jobs:
+  deploy:
+    name: Build, verify & deploy to wren-vm
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+          cache: 'npm'
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Typecheck & build check
+        run: npm run typecheck && npm run build
+
+      - name: Authenticate to Google Cloud (Workload Identity Federation)
+        uses: google-github-actions/auth@v2
+        with:
+          workload_identity_provider: ${{ vars.GCP_WIF_PROVIDER }}
+          service_account: ${{ vars.GCP_DEPLOY_SA }}
+
+      - name: Setup gcloud CLI
+        uses: google-github-actions/setup-gcloud@v2
+
+      - name: Deploy container to wren-vm
+        env:
+          GCP_PROJECT_ID: ${{ vars.GCP_PROJECT_ID }}
+          GCP_ZONE: ${{ vars.GCP_ZONE }}
+          GCP_INSTANCE: ${{ vars.GCP_INSTANCE }}
+          DEPLOY_SHA: ${{ github.sha }}
+        run: |
+          set -euo pipefail
+          git archive HEAD | gcloud compute ssh "$GCP_INSTANCE" \
+            --project "$GCP_PROJECT_ID" \
+            --zone "$GCP_ZONE" \
+            --quiet \
+            --ssh-flag="-o StrictHostKeyChecking=no" \
+            --command "
+              set -euo pipefail
+              sudo mkdir -p /opt/wren
+              sudo tar -xf - -C /opt/wren
+              echo 'Synced ${DEPLOY_SHA} into /opt/wren'
+              sudo docker build -t wren /opt/wren
+              sudo docker rm -f wren || true
+              sudo docker run -d --name wren --restart unless-stopped \
+                -p 127.0.0.1:8080:8080 \
+                -v /var/lib/wren-data:/data \
+                --env-file /opt/wren/.env \
+                wren
+              for i in \$(seq 1 20); do
+                if curl -fsS http://127.0.0.1:8080/api/health >/dev/null 2>&1; then
+                  echo 'Container healthy!'
+                  break
+                fi
+                sleep 1
+              done
+              curl -fsS http://127.0.0.1:8080/api/health
+              echo ''
+              sudo docker image prune -f >/dev/null || true
+            "
+
+      - name: Verify live production endpoint
+        run: |
+          set -euo pipefail
+          curl -fsS https://wren.bizzaretor.com/api/health
+          echo ""
