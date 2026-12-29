@@ -455,8 +455,8 @@ export function hydratePosts(
     }
   }
 
-  // Thread length for root posts: descendants via root_thread_id, plus direct
-  // replies that never got a root id (the seed may write either convention).
+  // Thread length for root posts: only count self-thread continuations by the
+  // same author (never the root post itself, and never third-party replies).
   const threadLengths = new Map<number, number>();
   const rootIds = uniqueIds(
     rows.filter((row) => row.reply_to_id === null).map((row) => Number(row.id)),
@@ -466,11 +466,21 @@ export function hydratePosts(
     const threadRows = stmt(
       db,
       `SELECT pid AS root_id, COUNT(DISTINCT id) AS n FROM (
-         SELECT id, root_thread_id AS pid FROM posts
-           WHERE root_thread_id IN (${ph}) AND is_deleted = 0
+         SELECT p.id, p.root_thread_id AS pid
+           FROM posts p
+           JOIN posts root ON root.id = p.root_thread_id
+          WHERE p.root_thread_id IN (${ph})
+            AND p.id <> p.root_thread_id
+            AND p.author_id = root.author_id
+            AND p.is_deleted = 0
          UNION ALL
-         SELECT id, reply_to_id AS pid FROM posts
-           WHERE reply_to_id IN (${ph}) AND is_deleted = 0 AND root_thread_id IS NULL
+         SELECT p.id, p.reply_to_id AS pid
+           FROM posts p
+           JOIN posts root ON root.id = p.reply_to_id
+          WHERE p.reply_to_id IN (${ph})
+            AND p.author_id = root.author_id
+            AND p.is_deleted = 0
+            AND p.root_thread_id IS NULL
        ) GROUP BY pid`,
     ).all(...rootIds, ...rootIds) as unknown as { root_id: number; n: number }[];
     for (const row of threadRows) {
