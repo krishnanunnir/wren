@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { ReactNode } from 'react';
 import type {
   AlgorithmProfile,
+  AuthSession,
   CreatePostRequest,
   FeedTab,
   Id,
@@ -21,6 +22,7 @@ import { LeftNav } from './components/LeftNav';
 import { Modal } from './components/Modal';
 import { RightRail } from './components/RightRail';
 import { ShortcutsModal } from './components/ShortcutsModal';
+import { SignInView } from './components/SignInView';
 import { ToastStack } from './components/Toast';
 import type { ToastItem } from './components/Toast';
 import { BellIcon, BookmarkIcon, HomeIcon, SearchIcon, UserIcon } from './components/Icons';
@@ -93,6 +95,11 @@ function topicName(post: Post): string {
 
 export default function App() {
   const [route, setRoute] = useState<Route>(parseRoute);
+  const [authSession, setAuthSession] = useState<AuthSession | null>(null);
+  const [authError, setAuthError] = useState<string | null>(() => {
+    const params = new URLSearchParams(window.location.search);
+    return params.get('auth_error');
+  });
   const [currentUser, setCurrentUser] = useState<User | null>(null);
   const [profile, setProfile] = useState<AlgorithmProfile | null>(null);
   const [trends, setTrends] = useState<TrendItem[]>([]);
@@ -158,14 +165,35 @@ export default function App() {
   // ---------- boot ----------
   const boot = useCallback(async () => {
     setBootError(null);
+    let session: AuthSession;
     try {
-      const [me, explore, suggestions, algorithm] = await Promise.all([
-        api.getMe(),
+      session = await api.getAuthSession();
+    } catch {
+      setBootError('Wren could not reach its API.');
+      return;
+    }
+
+    setAuthSession(session);
+
+    if (!session.user) {
+      setCurrentUser(null);
+      return;
+    }
+
+    if (window.location.search.includes('auth_error=')) {
+      const url = new URL(window.location.href);
+      url.searchParams.delete('auth_error');
+      window.history.replaceState({}, '', `${url.pathname}${url.search}`);
+      setAuthError(null);
+    }
+
+    try {
+      const [explore, suggestions, algorithm] = await Promise.all([
         api.getExplore(),
         api.getWhoToFollow(),
         api.getAlgorithmProfile(),
       ]);
-      setCurrentUser(me);
+      setCurrentUser(session.user);
       setTrends(explore.trends);
       setWhoToFollow(suggestions.users);
       setProfile(algorithm);
@@ -181,6 +209,22 @@ export default function App() {
       setUnreadCount(0);
     }
   }, []);
+
+  const signOut = useCallback(async () => {
+    try {
+      await api.logout();
+    } catch {
+      // clear client state regardless
+    }
+    pendingRef.current = { for_you: [], following: [] };
+    noticeRef.current = [];
+    setPendingCounts({ for_you: 0, following: 0 });
+    setLiveNotifications([]);
+    setUnreadCount(0);
+    setOverrides(new Map());
+    setCurrentUser(null);
+    await boot();
+  }, [boot]);
 
   useEffect(() => {
     void boot();
@@ -537,6 +581,16 @@ export default function App() {
   }
 
   if (!currentUser) {
+    if (authSession && !authSession.user) {
+      const nextPath = `${window.location.pathname}${window.location.search.replace(/([?&])auth_error=[^&]*&?/, '$1').replace(/[?&]$/, '')}` || '/home';
+      return (
+        <SignInView
+          googleEnabled={authSession.googleEnabled}
+          authError={authError}
+          nextPath={nextPath === '/' ? '/home' : nextPath}
+        />
+      );
+    }
     return (
       <div className="flex min-h-dvh items-center justify-center bg-white">
         <div className="flex items-center gap-3 text-[14px] text-[var(--color-ink-secondary)]">
@@ -678,11 +732,13 @@ export default function App() {
       <div className="mx-auto flex w-full max-w-[1297px] justify-center sm:px-4">
         <LeftNav
           currentUser={currentUser}
+          authSession={authSession}
           activePath={window.location.pathname}
           unreadCount={unreadCount}
           onNavigate={navigate}
           onOpenCompose={() => openComposer()}
           onOpenShortcuts={() => setShortcutsOpen(true)}
+          onSignOut={() => void signOut()}
         />
 
         <main className="min-h-dvh w-full min-w-0 max-w-[600px] bg-white pb-16 md:border-x md:border-[var(--color-hairline)] md:pb-0">

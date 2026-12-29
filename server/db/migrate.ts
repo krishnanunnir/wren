@@ -2,7 +2,7 @@ import { readFileSync } from 'node:fs';
 import path from 'node:path';
 import type { DatabaseSync } from 'node:sqlite';
 
-const SCHEMA_VERSION = 1;
+const SCHEMA_VERSION = 2;
 const SCHEMA_PATH = path.resolve(import.meta.dirname, 'schema.sql');
 
 /**
@@ -22,6 +22,8 @@ const SENTINELS = [
   'notifications',
   'posts_fts',
   'posts_fts_ai',
+  'oauth_accounts',
+  'sessions',
 ];
 
 interface LoadedSchema {
@@ -68,6 +70,17 @@ function hasSentinels(db: DatabaseSync): boolean {
   return true;
 }
 
+function hasColumn(db: DatabaseSync, table: string, column: string): boolean {
+  const rows = db.prepare(`PRAGMA table_info(${table})`).all() as { name?: string }[];
+  return rows.some((row) => row.name === column);
+}
+
+function hasTable(db: DatabaseSync, table: string): boolean {
+  return Boolean(
+    db.prepare("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = ?").get(table),
+  );
+}
+
 /**
  * Apply `schema.sql`. Idempotent by construction: every statement in the file
  * is `CREATE ... IF NOT EXISTS`, so a clean boot and a re-run are both safe,
@@ -76,7 +89,13 @@ function hasSentinels(db: DatabaseSync): boolean {
  */
 export function migrate(db: DatabaseSync): void {
   const version = readUserVersion(db);
-  if (version >= SCHEMA_VERSION && hasSentinels(db)) return;
+  if (
+    version >= SCHEMA_VERSION &&
+    hasSentinels(db) &&
+    hasColumn(db, 'users', 'avatar_url')
+  ) {
+    return;
+  }
 
   const { pragmas, ddl } = loadSchema();
 
@@ -85,6 +104,10 @@ export function migrate(db: DatabaseSync): void {
   db.exec('BEGIN IMMEDIATE');
   try {
     db.exec(ddl);
+    // Upgrade v1 databases in-place without losing existing data.
+    if (hasTable(db, 'users') && !hasColumn(db, 'users', 'avatar_url')) {
+      db.exec("ALTER TABLE users ADD COLUMN avatar_url TEXT NOT NULL DEFAULT ''");
+    }
     // PRAGMA user_version cannot be parameterized — interpolate the constant only.
     db.exec(`PRAGMA user_version = ${SCHEMA_VERSION}`);
     db.exec('COMMIT');

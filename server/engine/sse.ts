@@ -4,6 +4,7 @@ type Subscriber = (event: SSEEvent) => void;
 
 interface Connection {
   send: Subscriber;
+  userId: number | null;
   connectedAt: number;
 }
 
@@ -25,9 +26,9 @@ export function encodeEvent(event: SSEEvent): string {
 
 export const sseHub = {
   /** Registers a writer. Returns an idempotent unsubscribe. */
-  subscribe(send: Subscriber): () => void {
+  subscribe(send: Subscriber, userId: number | null = null): () => void {
     const id = ++seq;
-    connections.set(id, { send, connectedAt: Date.now() });
+    connections.set(id, { send, userId, connectedAt: Date.now() });
     let released = false;
     return () => {
       if (released) return;
@@ -41,6 +42,20 @@ export const sseHub = {
     if (connections.size === 0) return;
     encodeEvent(event);
     for (const [id, connection] of connections) {
+      try {
+        connection.send(event);
+      } catch {
+        connections.delete(id);
+      }
+    }
+  },
+
+  /** Writes only to subscribers belonging to `userId`. */
+  sendToUser(userId: number, event: SSEEvent): void {
+    if (connections.size === 0) return;
+    encodeEvent(event);
+    for (const [id, connection] of connections) {
+      if (connection.userId !== userId) continue;
       try {
         connection.send(event);
       } catch {

@@ -10,7 +10,7 @@ import { isSimEnabled, startSimulator } from './engine/simulator.ts';
 import { api } from './routes/api.ts';
 
 const PORT = Number.parseInt(process.env.PORT ?? '3001', 10) || 3001;
-const HOST = '127.0.0.1';
+const HOST = process.env.HOST ?? (process.env.NODE_ENV === 'production' ? '0.0.0.0' : '127.0.0.1');
 
 const distDir = path.resolve(import.meta.dirname, '../dist');
 const indexHtmlPath = path.join(distDir, 'index.html');

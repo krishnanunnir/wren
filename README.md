@@ -44,3 +44,26 @@ Serves both the built SPA and `/api` + `/api/stream` on `http://127.0.0.1:3001`.
   - Full composer (280-char circular ring, thread builder, poll builder, code snippet & visual card attachments).
   - Keyboard shortcuts (`J`/`K` navigate, `L` like, `T` repost, `R` reply, `B` bookmark, `N` compose, `/` search, `?` help, `G H/E/N/B/A` jump).
   - Live SSE network simulation (trickling fresh posts behind a no-jolt "Show N new posts" pill + topic-aware persona reactions arriving 4.5–28s after you post).
+
+## Google Sign-In & Multi-User Auth
+
+Wren supports Google OAuth 2.0 (Authorization Code + PKCE) with HttpOnly SQLite-backed cookie sessions and per-user ranking profiles, follows, bookmarks, and notifications.
+
+- **Local dev (zero setup):** When `GOOGLE_CLIENT_ID` / `GOOGLE_CLIENT_SECRET` are unset, Wren automatically falls back to the seeded local account.
+- **Google Sign-In enabled:** Copy `.env.example` to `.env`, set `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET`, `SESSION_SECRET`, and `WREN_BASE_URL`, and register `<WREN_BASE_URL>/api/auth/google/callback` as an Authorized Redirect URI in Google Cloud Console (**Google Auth Platform → Clients → Web application**).
+
+## Hosting on GCP
+
+Two deployment scripts are included under `deploy/`:
+
+1. **Always Free Compute Engine (`e2-micro`, recommended for persistent SQLite):**
+   ```bash
+   GCP_PROJECT_ID=<your-project-id> ./deploy/gcp-vm-deploy.sh
+   ```
+   Provisions a Debian 12 `e2-micro` VM with a persistent 30 GB disk, Docker, and Caddy for automatic HTTPS.
+
+2. **Cloud Run (zero-VM deploy, ephemeral SQLite across restarts):**
+   ```bash
+   GCP_PROJECT_ID=<your-project-id> ./deploy/gcp-cloudrun.sh
+   ```
+   Builds the included `Dockerfile` (`node:26-slim`) and deploys with `--max-instances 1` and 3600s SSE timeout.

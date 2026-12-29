@@ -30,11 +30,18 @@ import { SIGNAL_TYPES } from '../../shared/types.ts';
 import { TOPIC_MAP } from '../../shared/topics.ts';
 import {
   getAppState,
-  getCurrentUserId,
   getDb,
-  setAppState,
   stmt,
 } from '../db/connection.ts';
+import {
+  finishGoogleOAuth,
+  getSessionUserId,
+  isAuthRequired,
+  isGoogleEnabled,
+  resolveViewerId,
+  revokeSession,
+  startGoogleOAuth,
+} from '../auth/google.ts';
 import {
   hydrateNotifications,
   hydratePosts,
@@ -195,13 +202,97 @@ function readUser(db: ReturnType<typeof getDb>, userId: Id): User | null {
   return hydrateUsers(db, [userId], userId).get(userId) ?? null;
 }
 
+function requireViewerId(c: Context, db: ReturnType<typeof getDb>): Id | Response {
+  const viewerId = resolveViewerId(c, db);
+  if (viewerId === null) {
+    return c.json(errorBody('unauthorized', 'Sign in with Google to continue.'), 401);
+  }
+  return viewerId;
+}
+
+function notifyUser(
+  db: ReturnType<typeof getDb>,
+  recipientId: Id,
+  actorId: Id,
+  type: 'like' | 'repost' | 'reply' | 'follow' | 'quote',
+  postId: Id | null,
+): void {
+  if (recipientId <= 0 || recipientId === actorId) return;
+  try {
+    const info = stmt(
+      db,
+      `INSERT INTO notifications (user_id, actor_id, type, post_id, read, created_at)
+       VALUES (?, ?, ?, ?, 0, ?)`,
+    ).run(recipientId, actorId, type, postId, Date.now());
+    const id = Number(info.lastInsertRowid);
+    const row = stmt(
+      db,
+      `SELECT id, user_id, actor_id, type, post_id, read, created_at
+         FROM notifications WHERE id = ?`,
+    ).get(id) as Record<string, unknown> | undefined;
+    if (!row) return;
+    const hydrated = hydrateNotifications(db, [row], recipientId)[0];
+    if (hydrated) sseHub.sendToUser(recipientId, { type: 'notification', notification: hydrated });
+  } catch {
+    // notification failure should not fail the user action
+  }
+}
+
+// ============================================================
+// Auth (Google Sign-In + cookie sessions)
+// ============================================================
+
+api.get('/auth/session', (c) => {
+  const db = getDb();
+  const sessionUserId = getSessionUserId(c, db);
+  const viewerId = resolveViewerId(c, db);
+  const user = viewerId !== null ? readUser(db, viewerId) : null;
+  return c.json({
+    authenticated: sessionUserId !== null,
+    googleEnabled: isGoogleEnabled(),
+    authRequired: isAuthRequired(),
+    user,
+  });
+});
+
+api.get('/auth/google', (c) => {
+  const started = startGoogleOAuth(c);
+  if (!started) {
+    return c.json(
+      errorBody('auth_not_configured', 'Google Sign-In is not configured (set GOOGLE_CLIENT_ID and GOOGLE_CLIENT_SECRET).'),
+      503,
+    );
+  }
+  return c.redirect(started.authorizeUrl, 302);
+});
+
+api.get('/auth/google/callback', async (c) => {
+  const db = getDb();
+  try {
+    const result = await finishGoogleOAuth(c, db);
+    if (!result.ok) {
+      return c.redirect(`/?auth_error=${encodeURIComponent(result.reason)}`, 302);
+    }
+    return c.redirect(result.next, 302);
+  } catch {
+    return c.redirect('/?auth_error=oauth_failed', 302);
+  }
+});
+
+api.post('/auth/logout', (c) => {
+  const db = getDb();
+  revokeSession(c, db);
+  return c.json({ ok: true });
+});
+
 // ============================================================
 // Me
 // ============================================================
 
 api.get('/me', (c) => {
   const db = getDb();
-  const viewerId = getCurrentUserId(db);
+  const viewerId = requireViewerId(c, db);
+  if (viewerId instanceof Response) return viewerId;
   const user = readUser(db, viewerId);
   if (!user) return c.json(errorBody('not_found', 'current user is missing'), 404);
   return c.json(user);
@@ -209,13 +300,25 @@ api.get('/me', (c) => {
 
 api.patch('/me', async (c) => {
   const db = getDb();
-  const viewerId = getCurrentUserId(db);
+  const viewerId = requireViewerId(c, db);
+  if (viewerId instanceof Response) return viewerId;
   const body = (await c.req.json().catch(() => null)) as Record<string, unknown> | null;
   if (!body || typeof body !== 'object') return c.json(errorBody('bad_request', 'body must be a JSON object'), 400);
 
   const sets: string[] = [];
   const values: (string | number)[] = [];
 
+  if (body.handle !== undefined) {
+    if (typeof body.handle !== 'string') return c.json(errorBody('bad_request', 'handle must be a string'), 400);
+    const handle = body.handle.trim().replace(/^@/, '').toLowerCase();
+    if (!/^[a-z0-9_]{3,20}$/.test(handle)) {
+      return c.json(errorBody('bad_request', 'handle must be 3-20 letters, numbers, or underscores'), 400);
+    }
+    const taken = stmt(db, 'SELECT id FROM users WHERE handle = ? COLLATE NOCASE AND id <> ?').get(handle, viewerId);
+    if (taken) return c.json(errorBody('conflict', 'that handle is already taken'), 409);
+    sets.push('handle = ?');
+    values.push(handle);
+  }
   if (body.displayName !== undefined) {
     if (typeof body.displayName !== 'string') return c.json(errorBody('bad_request', 'displayName must be a string'), 400);
     const displayName = body.displayName.trim();
@@ -258,7 +361,8 @@ api.patch('/me', async (c) => {
 
 api.get('/feed', (c) => {
   const db = getDb();
-  const viewerId = getCurrentUserId(db);
+  const viewerId = requireViewerId(c, db);
+  if (viewerId instanceof Response) return viewerId;
   const limit = parseLimit(c.req.query('limit'), 20, 40);
   const cursor = c.req.query('cursor') ?? null;
   const topic = c.req.query('topic') ?? null;
@@ -279,7 +383,8 @@ interface ThreadPart {
 
 api.post('/posts', async (c) => {
   const db = getDb();
-  const viewerId = getCurrentUserId(db);
+  const viewerId = requireViewerId(c, db);
+  if (viewerId instanceof Response) return viewerId;
   const body = (await c.req.json().catch(() => null)) as (CreatePostRequest & Record<string, unknown>) | null;
   if (!body || typeof body !== 'object') return c.json(errorBody('bad_request', 'body must be a JSON object'), 400);
 
@@ -442,6 +547,20 @@ api.post('/posts', async (c) => {
     } catch {
       // the self-signal is a nicety, not a precondition
     }
+    const parentAuthor = stmt(db, 'SELECT author_id FROM posts WHERE id = ?').get(replyToId) as
+      | { author_id: number }
+      | undefined;
+    if (parentAuthor && createdIds[0]) {
+      notifyUser(db, Number(parentAuthor.author_id), viewerId, 'reply', createdIds[0]);
+    }
+  }
+  if (quotePostId !== null && createdIds[0]) {
+    const quotedAuthor = stmt(db, 'SELECT author_id FROM posts WHERE id = ?').get(quotePostId) as
+      | { author_id: number }
+      | undefined;
+    if (quotedAuthor) {
+      notifyUser(db, Number(quotedAuthor.author_id), viewerId, 'quote', createdIds[0]);
+    }
   }
 
   let reactionsScheduled = 0;
@@ -466,7 +585,8 @@ api.post('/posts', async (c) => {
 
 api.delete('/posts/:id', (c) => {
   const db = getDb();
-  const viewerId = getCurrentUserId(db);
+  const viewerId = requireViewerId(c, db);
+  if (viewerId instanceof Response) return viewerId;
   const postId = Number(c.req.param('id'));
   if (!Number.isInteger(postId) || postId <= 0) return c.json(errorBody('bad_request', 'invalid post id'), 400);
 
@@ -485,7 +605,8 @@ api.delete('/posts/:id', (c) => {
 
 api.get('/posts/:id', (c) => {
   const db = getDb();
-  const viewerId = getCurrentUserId(db);
+  const viewerId = requireViewerId(c, db);
+  if (viewerId instanceof Response) return viewerId;
   const postId = Number(c.req.param('id'));
   if (!Number.isInteger(postId) || postId <= 0) return c.json(errorBody('bad_request', 'invalid post id'), 400);
 
@@ -560,10 +681,14 @@ const BOOKMARK_SPEC: ToggleSpec = { table: 'bookmarks', countColumn: 'bookmarks_
 function engagementHandler(spec: ToggleSpec) {
   return async (c: Context) => {
     const db = getDb();
-    const viewerId = getCurrentUserId(db);
+    const viewerId = requireViewerId(c, db);
+    if (viewerId instanceof Response) return viewerId;
     const postId = Number(c.req.param('id'));
     if (!Number.isInteger(postId) || postId <= 0) return c.json(errorBody('bad_request', 'invalid post id'), 400);
-    if (!stmt(db, 'SELECT id FROM posts WHERE id = ? AND is_deleted = 0').get(postId)) {
+    const targetPost = stmt(db, 'SELECT id, author_id FROM posts WHERE id = ? AND is_deleted = 0').get(postId) as
+      | { id: number; author_id: number }
+      | undefined;
+    if (!targetPost) {
       return c.json(errorBody('not_found', 'post not found'), 404);
     }
 
@@ -574,6 +699,7 @@ function engagementHandler(spec: ToggleSpec) {
       stmt(db, `SELECT 1 AS hit FROM ${spec.table} WHERE user_id = ? AND post_id = ?`).get(viewerId, postId) !== undefined;
     const on = requested === null ? !existing : requested;
 
+    let inserted = false;
     db.exec('BEGIN IMMEDIATE');
     try {
       if (on) {
@@ -581,6 +707,7 @@ function engagementHandler(spec: ToggleSpec) {
           .prepare(`INSERT INTO ${spec.table} (user_id, post_id, created_at) VALUES (?, ?, ?) ON CONFLICT DO NOTHING`)
           .run(viewerId, postId, Date.now());
         if (Number(info.changes) > 0) {
+          inserted = true;
           db.prepare(`UPDATE posts SET ${spec.countColumn} = ${spec.countColumn} + 1 WHERE id = ?`).run(postId);
         }
       } else {
@@ -597,6 +724,10 @@ function engagementHandler(spec: ToggleSpec) {
         // already rolled back
       }
       return c.json(errorBody('internal', `could not update engagement: ${String(error)}`), 500);
+    }
+
+    if (inserted && (spec.signalOn === 'like' || spec.signalOn === 'repost')) {
+      notifyUser(db, Number(targetPost.author_id), viewerId, spec.signalOn, postId);
     }
 
     let profile: AlgorithmProfile | null = null;
@@ -622,7 +753,8 @@ api.post('/posts/:id/bookmark', engagementHandler(BOOKMARK_SPEC));
 
 api.post('/posts/:id/vote', async (c) => {
   const db = getDb();
-  const viewerId = getCurrentUserId(db);
+  const viewerId = requireViewerId(c, db);
+  if (viewerId instanceof Response) return viewerId;
   const postId = Number(c.req.param('id'));
   if (!Number.isInteger(postId) || postId <= 0) return c.json(errorBody('bad_request', 'invalid post id'), 400);
 
@@ -686,7 +818,8 @@ api.post('/posts/:id/vote', async (c) => {
 
 api.post('/signals', async (c) => {
   const db = getDb();
-  const viewerId = getCurrentUserId(db);
+  const viewerId = requireViewerId(c, db);
+  if (viewerId instanceof Response) return viewerId;
   const body = (await c.req.json().catch(() => null)) as Record<string, unknown> | null;
   const rawEvents = body?.events;
   if (!Array.isArray(rawEvents)) return c.json(errorBody('bad_request', 'events must be an array'), 400);
@@ -732,7 +865,7 @@ api.post('/signals', async (c) => {
     'not_interested', 'show_more_like_this', 'vote', 'share',
   ]);
   const significant = events.length >= 2 || events.some((event) => explicit.has(event.type));
-  if (significant) sseHub.broadcast({ type: 'profile', profile: response.profile });
+  if (significant) sseHub.sendToUser(viewerId, { type: 'profile', profile: response.profile });
 
   return c.json({ ...response, topInterests: topInterestsOf(response.profile) });
 });
@@ -753,24 +886,30 @@ const SETTINGS_BOUNDS: Record<keyof AlgorithmSettings, [number, number]> = {
 
 api.get('/algorithm/profile', (c) => {
   const db = getDb();
-  return c.json(getAlgorithmProfile(db, getCurrentUserId(db)));
+  const viewerId = requireViewerId(c, db);
+  if (viewerId instanceof Response) return viewerId;
+  return c.json(getAlgorithmProfile(db, viewerId));
 });
 
 api.delete('/algorithm/mute/topic/:topic', (c) => {
   const db = getDb();
+  const viewerId = requireViewerId(c, db);
+  if (viewerId instanceof Response) return viewerId;
   const topic = decodeURIComponent(c.req.param('topic'));
   if (!topic) return c.json(errorBody('bad_request', 'topic is required'), 400);
-  const profile = unmuteTopic(db, getCurrentUserId(db), topic);
-  sseHub.broadcast({ type: 'profile', profile });
+  const profile = unmuteTopic(db, viewerId, topic);
+  sseHub.sendToUser(viewerId, { type: 'profile', profile });
   return c.json(profile);
 });
 
 api.delete('/algorithm/mute/author/:authorId', (c) => {
   const db = getDb();
+  const viewerId = requireViewerId(c, db);
+  if (viewerId instanceof Response) return viewerId;
   const authorId = Number(c.req.param('authorId'));
   if (!Number.isInteger(authorId) || authorId <= 0) return c.json(errorBody('bad_request', 'invalid author id'), 400);
-  const profile = unmuteAuthor(db, getCurrentUserId(db), authorId);
-  sseHub.broadcast({ type: 'profile', profile });
+  const profile = unmuteAuthor(db, viewerId, authorId);
+  sseHub.sendToUser(viewerId, { type: 'profile', profile });
   return c.json(profile);
 });
 
@@ -780,7 +919,9 @@ api.delete('/algorithm/mute/author/:authorId', (c) => {
 
 api.get('/explore', (c) => {
   const db = getDb();
-  const data: ExploreResponse = getExploreData(db, getCurrentUserId(db));
+  const viewerId = requireViewerId(c, db);
+  if (viewerId instanceof Response) return viewerId;
+  const data: ExploreResponse = getExploreData(db, viewerId);
   return c.json(data);
 });
 
@@ -802,7 +943,8 @@ function escapeLike(raw: string): string {
 
 api.get('/search', (c) => {
   const db = getDb();
-  const viewerId = getCurrentUserId(db);
+  const viewerId = requireViewerId(c, db);
+  if (viewerId instanceof Response) return viewerId;
   const rawQuery = (c.req.query('q') ?? '').trim();
   const tabRaw = c.req.query('tab');
   const tab = tabRaw === 'latest' || tabRaw === 'people' || tabRaw === 'media' ? tabRaw : 'top';
@@ -881,7 +1023,8 @@ api.get('/search', (c) => {
 
 api.get('/users/:handle', (c) => {
   const db = getDb();
-  const viewerId = getCurrentUserId(db);
+  const viewerId = requireViewerId(c, db);
+  if (viewerId instanceof Response) return viewerId;
   const handle = decodeURIComponent(c.req.param('handle')).replace(/^@/, '');
   const user = hydrateUserByHandle(db, handle, viewerId);
   if (!user) return c.json(errorBody('not_found', 'user not found'), 404);
@@ -890,7 +1033,8 @@ api.get('/users/:handle', (c) => {
 
 api.get('/users/:handle/posts', (c) => {
   const db = getDb();
-  const viewerId = getCurrentUserId(db);
+  const viewerId = requireViewerId(c, db);
+  if (viewerId instanceof Response) return viewerId;
   const handle = decodeURIComponent(c.req.param('handle')).replace(/^@/, '');
   const user = hydrateUserByHandle(db, handle, viewerId);
   if (!user) return c.json(errorBody('not_found', 'user not found'), 404);
@@ -946,7 +1090,8 @@ api.get('/users/:handle/posts', (c) => {
 
 api.post('/users/:handle/follow', async (c) => {
   const db = getDb();
-  const viewerId = getCurrentUserId(db);
+  const viewerId = requireViewerId(c, db);
+  if (viewerId instanceof Response) return viewerId;
   const handle = decodeURIComponent(c.req.param('handle')).replace(/^@/, '');
   const target = stmt(db, 'SELECT id, followers_count FROM users WHERE handle = ? COLLATE NOCASE').get(handle) as
     | Record<string, unknown>
@@ -963,6 +1108,7 @@ api.post('/users/:handle/follow', async (c) => {
     stmt(db, 'SELECT 1 AS hit FROM follows WHERE follower_id = ? AND following_id = ?').get(viewerId, targetId) !== undefined;
   const on = requested === null ? !existing : requested;
 
+  let followedNow = false;
   db.exec('BEGIN IMMEDIATE');
   try {
     if (on) {
@@ -970,6 +1116,7 @@ api.post('/users/:handle/follow', async (c) => {
         .prepare('INSERT INTO follows (follower_id, following_id, created_at) VALUES (?, ?, ?) ON CONFLICT DO NOTHING')
         .run(viewerId, targetId, Date.now());
       if (Number(info.changes) > 0) {
+        followedNow = true;
         db.prepare('UPDATE users SET followers_count = followers_count + 1 WHERE id = ?').run(targetId);
         db.prepare('UPDATE users SET following_count = following_count + 1 WHERE id = ?').run(viewerId);
       }
@@ -990,6 +1137,10 @@ api.post('/users/:handle/follow', async (c) => {
     return c.json(errorBody('internal', `could not update follow: ${String(error)}`), 500);
   }
 
+  if (followedNow) {
+    notifyUser(db, targetId, viewerId, 'follow', null);
+  }
+
   try {
     applySignals(db, viewerId, [{ type: on ? 'follow' : 'unfollow', authorId: targetId }]);
   } catch {
@@ -1004,8 +1155,10 @@ api.post('/users/:handle/follow', async (c) => {
 
 api.get('/who-to-follow', (c) => {
   const db = getDb();
+  const viewerId = requireViewerId(c, db);
+  if (viewerId instanceof Response) return viewerId;
   const limit = parseLimit(c.req.query('limit'), 5, 20);
-  const users: User[] = getWhoToFollow(db, getCurrentUserId(db), limit);
+  const users: User[] = getWhoToFollow(db, viewerId, limit);
   return c.json({ users });
 });
 
@@ -1015,7 +1168,8 @@ api.get('/who-to-follow', (c) => {
 
 api.get('/notifications', (c) => {
   const db = getDb();
-  const viewerId = getCurrentUserId(db);
+  const viewerId = requireViewerId(c, db);
+  if (viewerId instanceof Response) return viewerId;
   const limit = parseLimit(c.req.query('limit'), 30, 60);
   const rows = db
     .prepare(
@@ -1030,7 +1184,8 @@ api.get('/notifications', (c) => {
 
 api.post('/notifications/read', async (c) => {
   const db = getDb();
-  const viewerId = getCurrentUserId(db);
+  const viewerId = requireViewerId(c, db);
+  if (viewerId instanceof Response) return viewerId;
   const body = (await c.req.json().catch(() => null)) as Record<string, unknown> | null;
 
   if (body?.all === true) {
@@ -1057,7 +1212,8 @@ api.post('/notifications/read', async (c) => {
 
 api.get('/bookmarks', (c) => {
   const db = getDb();
-  const viewerId = getCurrentUserId(db);
+  const viewerId = requireViewerId(c, db);
+  if (viewerId instanceof Response) return viewerId;
   const limit = parseLimit(c.req.query('limit'), 20, 40);
   const offset = decodeCursor(c.req.query('cursor'));
   const query = (c.req.query('q') ?? '').trim();
@@ -1101,7 +1257,8 @@ api.get('/health', (c) => {
   const simEnabled = isSimEnabled();
   return c.json({
     ok: true,
-    userId: getCurrentUserId(db),
+    googleAuthEnabled: isGoogleEnabled(),
+    authRequired: isAuthRequired(),
     posts: Number(posts?.n ?? 0),
     dbPages: Number(pageCount?.page_count ?? 0),
     sseClients: sseHub.clientCount(),
@@ -1117,10 +1274,12 @@ api.get('/health', (c) => {
 
 api.get('/stream', (c) => {
   const db = getDb();
+  const viewerId = requireViewerId(c, db);
+  if (viewerId instanceof Response) return viewerId;
   const hello = {
     type: 'hello' as const,
     serverTime: Date.now(),
-    userId: getCurrentUserId(db),
+    userId: viewerId,
     simEnabled: isSimEnabled(),
   };
 
@@ -1132,7 +1291,7 @@ api.get('/stream', (c) => {
     let release: () => void = () => {};
     const unsubscribe = sseHub.subscribe((event) => {
       stream.writeSSE({ event: event.type, data: encodeEvent(event) }).catch(() => release());
-    });
+    }, viewerId);
     release = unsubscribe;
 
     stream.onAbort(() => {

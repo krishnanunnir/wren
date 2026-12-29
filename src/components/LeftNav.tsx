@@ -1,5 +1,5 @@
 import type { ComponentType } from 'react';
-import type { User } from '../../shared/types';
+import type { AuthSession, User } from '../../shared/types';
 import { Avatar } from './Avatar';
 import {
   BellIcon,
@@ -15,11 +15,13 @@ import {
 
 export interface LeftNavProps {
   currentUser: User;
+  authSession: AuthSession | null;
   activePath: string;
   unreadCount: number;
   onNavigate: (path: string) => void;
   onOpenCompose: () => void;
   onOpenShortcuts: () => void;
+  onSignOut: () => void;
 }
 
 interface NavItem {
@@ -41,11 +43,13 @@ function cx(...parts: Array<string | false | null | undefined>): string {
 
 export function LeftNav({
   currentUser,
+  authSession,
   activePath,
   unreadCount,
   onNavigate,
   onOpenCompose,
   onOpenShortcuts,
+  onSignOut,
 }: LeftNavProps) {
   const profilePath = `/u/${currentUser.handle}`;
 
@@ -149,7 +153,13 @@ export function LeftNav({
             aria-label={`${currentUser.displayName}, view profile`}
             className="flex h-16 items-center justify-center gap-2.5 rounded-pill px-2.5 transition-colors hover:bg-wash xl:justify-start"
           >
-            <Avatar seed={currentUser.handle} color={currentUser.avatarColor} displayName={currentUser.displayName} size={40} />
+            <Avatar
+              seed={currentUser.handle}
+              color={currentUser.avatarColor}
+              avatarUrl={currentUser.avatarUrl}
+              displayName={currentUser.displayName}
+              size={40}
+            />
             <span className="hidden min-w-0 xl:block">
               <span className="block truncate text-base font-bold text-ink">
                 {currentUser.displayName}
@@ -159,6 +169,23 @@ export function LeftNav({
               </span>
             </span>
           </button>
+
+          {authSession?.authenticated ? (
+            <button
+              type="button"
+              onClick={onSignOut}
+              className="hidden h-9 items-center justify-center rounded-pill border border-hairline px-3 text-xs font-semibold text-ink-secondary transition-colors hover:bg-wash hover:text-ink xl:flex"
+            >
+              Sign out
+            </button>
+          ) : authSession?.googleEnabled ? (
+            <a
+              href={`/api/auth/google?next=${encodeURIComponent(activePath || '/home')}`}
+              className="hidden h-9 items-center justify-center rounded-pill border border-hairline-strong px-3 text-xs font-semibold text-ink transition-colors hover:bg-wash xl:flex"
+            >
+              Sign in with Google
+            </a>
+          ) : null}
         </div>
       </aside>
 

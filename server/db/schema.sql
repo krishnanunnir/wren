@@ -42,6 +42,7 @@ CREATE TABLE IF NOT EXISTS users (
   website             TEXT    NOT NULL DEFAULT '',
   avatar_seed         TEXT    NOT NULL,                       -- hex; drives deterministic gradient
   avatar_color        TEXT    NOT NULL DEFAULT '#1d9bf0',
+  avatar_url          TEXT    NOT NULL DEFAULT '',
   banner_color        TEXT    NOT NULL DEFAULT '#0f172a',
   verified_type       TEXT    NOT NULL DEFAULT 'none'
                         CHECK (verified_type IN ('none','blue','gold')),
@@ -286,3 +287,31 @@ CREATE TRIGGER IF NOT EXISTS posts_fts_au AFTER UPDATE OF content ON posts BEGIN
   INSERT INTO posts_fts(posts_fts, rowid, content) VALUES('delete', old.id, old.content);
   INSERT INTO posts_fts(rowid, content) VALUES (new.id, new.content);
 END;
+
+-- ------------------------------------------------------------
+-- OAuth accounts & browser sessions (Google Sign-In)
+-- ------------------------------------------------------------
+
+CREATE TABLE IF NOT EXISTS oauth_accounts (
+  id               INTEGER PRIMARY KEY,
+  provider         TEXT    NOT NULL,
+  provider_user_id TEXT    NOT NULL,
+  user_id          INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  email            TEXT    NOT NULL DEFAULT '',
+  email_verified   INTEGER NOT NULL DEFAULT 0 CHECK (email_verified IN (0,1)),
+  avatar_url       TEXT    NOT NULL DEFAULT '',
+  created_at       INTEGER NOT NULL,
+  updated_at       INTEGER NOT NULL,
+  UNIQUE (provider, provider_user_id)
+);
+CREATE INDEX IF NOT EXISTS idx_oauth_accounts_user ON oauth_accounts(user_id);
+
+CREATE TABLE IF NOT EXISTS sessions (
+  token_hash   TEXT    PRIMARY KEY,
+  user_id      INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  created_at   INTEGER NOT NULL,
+  expires_at   INTEGER NOT NULL,
+  last_seen_at INTEGER NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_sessions_user    ON sessions(user_id);
+CREATE INDEX IF NOT EXISTS idx_sessions_expires ON sessions(expires_at);

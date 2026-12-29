@@ -233,6 +233,7 @@ export function ProfileView({
             <Avatar
               seed={user.avatarSeed}
               color={user.avatarColor}
+              avatarUrl={user.avatarUrl}
               displayName={user.displayName}
               size={96}
             />

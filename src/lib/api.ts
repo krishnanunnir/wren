@@ -15,6 +15,7 @@ import type {
   AlgorithmProfile,
   AlgorithmSettings,
   ApiError,
+  AuthSession,
   CreatePostRequest,
   ExploreResponse,
   FeedResponse,
@@ -146,6 +147,7 @@ export interface NotificationsResponse {
 }
 
 export interface MePatch {
+  handle?: string;
   displayName?: string;
   bio?: string;
   location?: string;
@@ -383,6 +385,11 @@ function userPath(handle: string, tab: UserTab, cursor?: string | null): string 
 }
 
 export const api = {
+  /* ---------- auth ---------- */
+  getAuthSession: (): Promise<AuthSession> => get<AuthSession>('/auth/session'),
+
+  logout: (): Promise<{ ok: boolean }> => send<{ ok: boolean }>('POST', '/auth/logout', {}),
+
   /* ---------- viewer ---------- */
   getMe: (): Promise<User> => get<User>('/me'),
 

@@ -209,6 +209,7 @@ export function SearchView({
                     <Avatar
                       seed={person.avatarSeed}
                       color={person.avatarColor}
+                      avatarUrl={person.avatarUrl}
                       displayName={person.displayName}
                       size={40}
                     />

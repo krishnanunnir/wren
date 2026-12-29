@@ -46,7 +46,7 @@ export function NewPostsPill({ posts, onReveal, count = 0, onClick }: NewPostsPi
                     : '-ml-1.5 flex rounded-full ring-2 ring-brand-solid'
                 }
               >
-                <Avatar seed={author.handle} color={author.avatarColor} displayName={author.displayName} size={22} />
+                <Avatar seed={author.handle} color={author.avatarColor} avatarUrl={author.avatarUrl} displayName={author.displayName} size={22} />
               </span>
             ))}
           </span>

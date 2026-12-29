@@ -202,7 +202,7 @@ export function RightRail({
                 onClick={() => onNavigateProfile(user.handle)}
                 className="flex min-w-0 flex-1 items-center gap-2.5 text-left"
               >
-                <Avatar seed={user.handle} color={user.avatarColor} displayName={user.displayName} size={40} />
+                <Avatar seed={user.handle} color={user.avatarColor} avatarUrl={user.avatarUrl} displayName={user.displayName} size={40} />
                 <span className="min-w-0">
                   <span className="flex items-center gap-1">
                     <span className="truncate text-base font-bold text-ink">

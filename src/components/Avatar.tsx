@@ -12,7 +12,7 @@
  * as two letters in a circle.
  */
 
-import { useId } from 'react';
+import { useId, useState } from 'react';
 
 interface Palette {
   bg0: string;
@@ -290,6 +290,7 @@ function composition(mode: Mode, palette: Palette, seedStr: string, initials: st
 export interface AvatarUser {
   avatarSeed?: string;
   avatarColor?: string;
+  avatarUrl?: string;
   displayName?: string;
   handle?: string;
 }
@@ -299,6 +300,7 @@ export interface AvatarProps {
   seed?: string;
   /** Palette name (`slate-clay`) or a brand hex; omitted derives one from the seed. */
   color?: string;
+  avatarUrl?: string;
   displayName?: string;
   size?: number;
   className?: string;
@@ -309,18 +311,44 @@ export interface AvatarProps {
 export function Avatar({
   seed,
   color,
+  avatarUrl,
   displayName,
   size = 40,
   className,
   user,
 }: AvatarProps) {
   const uid = useId().replace(/[^a-zA-Z0-9_-]/g, '');
+  const [imgFailed, setImgFailed] = useState(false);
   const gradientId = `wren-av-bg-${uid}`;
   const clipId = `wren-av-clip-${uid}`;
 
   const seedValue = seed ?? user?.avatarSeed ?? user?.handle ?? 'wren';
   const colorValue = color ?? user?.avatarColor;
+  const photoUrl = avatarUrl ?? user?.avatarUrl;
   const name = displayName ?? user?.displayName;
+
+  if (photoUrl && !imgFailed) {
+    return (
+      <img
+        src={photoUrl}
+        alt={name ? `${name} avatar` : `${seedValue} avatar`}
+        width={size}
+        height={size}
+        referrerPolicy="no-referrer"
+        onError={() => setImgFailed(true)}
+        className={className}
+        style={{
+          display: 'block',
+          width: size,
+          height: size,
+          borderRadius: '50%',
+          objectFit: 'cover',
+          flex: 'none',
+          boxShadow: 'inset 0 0 0 1px rgb(15 20 25 / 0.08)',
+        }}
+      />
+    );
+  }
 
   const hashed = hash32(seedValue.toLowerCase());
   const palette = resolvePalette(colorValue, hashed);

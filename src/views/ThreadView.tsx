@@ -32,6 +32,7 @@ function AncestorRow({ post, onOpen }: { post: Post; onOpen: () => void }) {
           <Avatar
             seed={post.author.avatarSeed}
             color={post.author.avatarColor}
+            avatarUrl={post.author.avatarUrl}
             displayName={post.author.displayName}
             size={36}
           />

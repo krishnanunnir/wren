@@ -250,6 +250,7 @@ export function NotificationsView({
                         <Avatar
                           seed={actor.avatarSeed}
                           color={actor.avatarColor}
+                          avatarUrl={actor.avatarUrl}
                           displayName={actor.displayName}
                           size={24}
                         />

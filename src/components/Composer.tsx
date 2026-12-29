@@ -396,7 +396,7 @@ export function Composer({
         {segments.map((segment, index) => (
           <div key={segment.key} className="grid grid-cols-[40px_minmax(0,1fr)] gap-3">
             <div className="flex flex-col items-center self-stretch">
-              <Avatar seed={currentUser.handle} color={currentUser.avatarColor} displayName={currentUser.displayName} size={40} />
+              <Avatar seed={currentUser.handle} color={currentUser.avatarColor} avatarUrl={currentUser.avatarUrl} displayName={currentUser.displayName} size={40} />
               {index < segments.length - 1 && (
                 <span
                   aria-hidden="true"
@@ -764,7 +764,7 @@ function EmbeddedPost({ post }: { post: Post }) {
   return (
     <div className="rounded-lg border border-hairline px-3 py-2.5">
       <div className="flex items-center gap-1.5 text-xs text-ink-secondary">
-        <Avatar seed={post.author.handle} color={post.author.avatarColor} displayName={post.author.displayName} size={20} />
+        <Avatar seed={post.author.handle} color={post.author.avatarColor} avatarUrl={post.author.avatarUrl} displayName={post.author.displayName} size={20} />
         <span className="font-semibold text-ink">{post.author.displayName}</span>
         {post.author.verifiedType !== 'none' && (
           <VerifiedBadge type={post.author.verifiedType} />

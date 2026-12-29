@@ -1218,14 +1218,15 @@ function broadcastNotification(db: DatabaseSync, notificationId: Id): void {
   try {
     const row = db
       .prepare(
-        `SELECT n.id, n.type, n.post_id, n.read, n.created_at,
-                u.id AS actor_id, u.handle, u.display_name, u.avatar_seed, u.avatar_color, u.verified_type
+        `SELECT n.id, n.user_id, n.type, n.post_id, n.read, n.created_at,
+                u.id AS actor_id, u.handle, u.display_name, u.avatar_seed, u.avatar_color, u.avatar_url, u.verified_type
            FROM notifications n
            LEFT JOIN users u ON u.id = n.actor_id
           WHERE n.id = ?`,
       )
       .get(notificationId) as Record<string, unknown> | undefined;
     if (!row) return;
+    const recipientId = Number(row.user_id);
 
     const preview = row.post_id
       ? (db.prepare('SELECT content FROM posts WHERE id = ?').get(Number(row.post_id)) as
@@ -1250,6 +1251,7 @@ function broadcastNotification(db: DatabaseSync, notificationId: Id): void {
                 website: '',
                 avatarSeed: String(row.avatar_seed ?? ''),
                 avatarColor: String(row.avatar_color ?? '#0F70F5'),
+                avatarUrl: typeof row.avatar_url === 'string' && row.avatar_url ? row.avatar_url : undefined,
                 bannerColor: '#0f172a',
                 verifiedType: String(row.verified_type ?? 'none') as 'none' | 'blue' | 'gold',
                 followersCount: 0,
@@ -1266,7 +1268,7 @@ function broadcastNotification(db: DatabaseSync, notificationId: Id): void {
         createdAt: Number(row.created_at),
       },
     };
-    sseHub.broadcast(event);
+    sseHub.sendToUser(recipientId, event);
   } catch {
     // A notification that cannot be hydrated is not worth failing a reaction over.
   }
@@ -1514,7 +1516,7 @@ export function scheduleReactionsForUserPost(db: DatabaseSync, postId: Id): numb
     | Record<string, unknown>
     | undefined;
   if (!row) return 0;
-  if (Number(row.author_id) !== meId(db)) return 0;
+  const authorId = Number(row.author_id);
 
   const classified = classifyPost(String(row.content ?? ''));
   const count = randInt(3, 6);
@@ -1523,7 +1525,7 @@ export function scheduleReactionsForUserPost(db: DatabaseSync, postId: Id): numb
   const personas: { id: Id; handle: string }[] = [];
   for (const handle of handles) {
     const id = personaId(db, handle);
-    if (id !== null && id !== meId(db)) personas.push({ id, handle });
+    if (id !== null && id !== authorId) personas.push({ id, handle });
   }
   if (personas.length === 0) return 0;
 

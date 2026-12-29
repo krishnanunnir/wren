@@ -41,6 +41,7 @@ interface UserRow {
   website: string;
   avatar_seed: string;
   avatar_color: string;
+  avatar_url?: string;
   banner_color: string;
   verified_type: string;
   followers_count: number;
@@ -238,13 +239,14 @@ export function hydrateUsers(
       website: row.website ?? '',
       avatarSeed: row.avatar_seed,
       avatarColor: row.avatar_color,
+      avatarUrl: typeof row.avatar_url === 'string' && row.avatar_url ? row.avatar_url : undefined,
       bannerColor: row.banner_color,
       verifiedType: row.verified_type as VerifiedType,
       followersCount: Number(row.followers_count),
       followingCount: Number(row.following_count),
       postsCount: Number(row.posts_count),
       joinedAt: Number(row.joined_at),
-      isMe: bit(row.is_me),
+      isMe: viewerId > 0 ? id === viewerId : bit(row.is_me),
       personaTopics: parseJson<string[]>(row.persona_topics_json, []),
       personaStyle: row.persona_style,
       isFollowing: following.has(id),

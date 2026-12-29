@@ -54,6 +54,7 @@ export interface User {
   website: string;
   avatarSeed: string;
   avatarColor: string;
+  avatarUrl?: string;
   bannerColor: string;
   verifiedType: VerifiedType;
   followersCount: number;
@@ -360,4 +361,11 @@ export interface CreatePostRequest {
 
 export interface ApiError {
   error: { code: string; message: string; detail?: unknown };
+}
+
+export interface AuthSession {
+  authenticated: boolean;
+  googleEnabled: boolean;
+  authRequired: boolean;
+  user: User | null;
 }
