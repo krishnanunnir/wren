@@ -62,6 +62,7 @@ export interface User {
   postsCount: number;
   joinedAt: EpochMs;
   isMe: boolean;
+  needsOnboarding?: boolean;
   personaTopics: string[];
   personaStyle: string;
   isFollowing?: boolean;

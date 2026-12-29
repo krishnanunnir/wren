@@ -2,7 +2,7 @@ import { readFileSync } from 'node:fs';
 import path from 'node:path';
 import type { DatabaseSync } from 'node:sqlite';
 
-const SCHEMA_VERSION = 2;
+const SCHEMA_VERSION = 3;
 const SCHEMA_PATH = path.resolve(import.meta.dirname, 'schema.sql');
 
 /**
@@ -92,7 +92,8 @@ export function migrate(db: DatabaseSync): void {
   if (
     version >= SCHEMA_VERSION &&
     hasSentinels(db) &&
-    hasColumn(db, 'users', 'avatar_url')
+    hasColumn(db, 'users', 'avatar_url') &&
+    hasColumn(db, 'users', 'needs_onboarding')
   ) {
     return;
   }
@@ -104,9 +105,12 @@ export function migrate(db: DatabaseSync): void {
   db.exec('BEGIN IMMEDIATE');
   try {
     db.exec(ddl);
-    // Upgrade v1 databases in-place without losing existing data.
+    // Upgrade v1/v2 databases in-place without losing existing data.
     if (hasTable(db, 'users') && !hasColumn(db, 'users', 'avatar_url')) {
       db.exec("ALTER TABLE users ADD COLUMN avatar_url TEXT NOT NULL DEFAULT ''");
+    }
+    if (hasTable(db, 'users') && !hasColumn(db, 'users', 'needs_onboarding')) {
+      db.exec('ALTER TABLE users ADD COLUMN needs_onboarding INTEGER NOT NULL DEFAULT 0');
     }
     // PRAGMA user_version cannot be parameterized — interpolate the constant only.
     db.exec(`PRAGMA user_version = ${SCHEMA_VERSION}`);

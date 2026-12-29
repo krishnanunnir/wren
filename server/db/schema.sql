@@ -51,6 +51,7 @@ CREATE TABLE IF NOT EXISTS users (
   posts_count         INTEGER NOT NULL DEFAULT 0,
   joined_at           INTEGER NOT NULL,
   is_me               INTEGER NOT NULL DEFAULT 0 CHECK (is_me IN (0,1)),
+  needs_onboarding    INTEGER NOT NULL DEFAULT 0 CHECK (needs_onboarding IN (0,1)),
   persona_topics_json TEXT    NOT NULL DEFAULT '[]',
   persona_style       TEXT    NOT NULL DEFAULT 'builder',
   quality_score       REAL    NOT NULL DEFAULT 0.5             -- author authority 0..1

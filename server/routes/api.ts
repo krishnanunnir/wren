@@ -330,7 +330,7 @@ export function buildBootstrapPayload(
     authRequired: isAuthRequired(),
     user,
   };
-  if (viewerId === null || !user) {
+  if (viewerId === null || !user || user.needsOnboarding) {
     return {
       session,
       feed: null,
@@ -342,12 +342,8 @@ export function buildBootstrapPayload(
   }
 
   const includeFeed = opts?.includeFeed ?? true;
-  const tabRaw = opts?.tab ?? c.req.query('tab');
-  const tab: FeedTab = tabRaw === 'following' ? 'following' : 'for_you';
   const rawFeed: FeedResponse | null = includeFeed
-    ? tab === 'following'
-      ? getFollowingFeed(db, viewerId, { limit: 20, cursor: null })
-      : getForYouFeed(db, viewerId, { limit: 20, cursor: null, topic: null })
+    ? getForYouFeed(db, viewerId, { limit: 20, cursor: null, topic: null })
     : null;
   const feed = rawFeed ? slimFeedResponse(rawFeed) : null;
   const explore: ExploreResponse = getCachedExplore(db, viewerId);
@@ -394,6 +390,132 @@ api.get('/auth/google/callback', async (c) => {
   }
 });
 
+const RESERVED_HANDLES = new Set([
+  'home',
+  'explore',
+  'notifications',
+  'bookmarks',
+  'search',
+  'post',
+  'posts',
+  'api',
+  'privacy',
+  'admin',
+  'settings',
+  'algorithm',
+  'lab',
+  'login',
+  'logout',
+  'signin',
+  'signup',
+  'onboarding',
+  'u',
+  'user',
+  'users',
+]);
+
+function validateHandle(raw: string): { ok: true; handle: string } | { ok: false; reason: string } {
+  const handle = raw.trim().replace(/^@/, '').toLowerCase();
+  if (handle.length < 3 || handle.length > 20) {
+    return { ok: false, reason: 'Username must be 3–20 characters.' };
+  }
+  if (!/^[a-z0-9_]+$/.test(handle)) {
+    return { ok: false, reason: 'Use only lowercase letters, numbers, and underscores.' };
+  }
+  if (RESERVED_HANDLES.has(handle)) {
+    return { ok: false, reason: 'That username is reserved.' };
+  }
+  return { ok: true, handle };
+}
+
+api.get('/auth/check-handle', (c) => {
+  const db = getDb();
+  const viewerId = requireViewerId(c, db);
+  if (viewerId instanceof Response) return viewerId;
+
+  const raw = c.req.query('handle') ?? '';
+  const validated = validateHandle(raw);
+  if (!validated.ok) {
+    return c.json({
+      available: false,
+      normalized: raw.trim().replace(/^@/, '').toLowerCase(),
+      reason: validated.reason,
+    });
+  }
+
+  const taken = stmt(db, 'SELECT id FROM users WHERE handle = ? COLLATE NOCASE AND id <> ?').get(
+    validated.handle,
+    viewerId,
+  );
+  if (taken) {
+    return c.json({
+      available: false,
+      normalized: validated.handle,
+      reason: 'That username is already taken.',
+    });
+  }
+
+  return c.json({ available: true, normalized: validated.handle });
+});
+
+api.post('/auth/onboarding', async (c) => {
+  const db = getDb();
+  const viewerId = requireViewerId(c, db);
+  if (viewerId instanceof Response) return viewerId;
+
+  const body = (await c.req.json().catch(() => null)) as Record<string, unknown> | null;
+  if (!body || typeof body !== 'object') {
+    return c.json(errorBody('bad_request', 'body must be a JSON object'), 400);
+  }
+
+  if (typeof body.handle !== 'string') {
+    return c.json(errorBody('bad_request', 'Username is required.'), 400);
+  }
+  const validated = validateHandle(body.handle);
+  if (!validated.ok) {
+    return c.json(errorBody('bad_request', validated.reason), 400);
+  }
+
+  const taken = stmt(db, 'SELECT id FROM users WHERE handle = ? COLLATE NOCASE AND id <> ?').get(
+    validated.handle,
+    viewerId,
+  );
+  if (taken) {
+    return c.json(errorBody('conflict', 'That username is already taken.'), 409);
+  }
+
+  const sets: string[] = ['handle = ?', 'avatar_seed = ?', 'needs_onboarding = 0'];
+  const values: (string | number)[] = [validated.handle, validated.handle];
+
+  if (body.displayName !== undefined) {
+    if (typeof body.displayName !== 'string') {
+      return c.json(errorBody('bad_request', 'displayName must be a string'), 400);
+    }
+    const displayName = body.displayName.trim();
+    if (displayName.length < 1 || displayName.length > 50) {
+      return c.json(errorBody('bad_request', 'Display name must be 1–50 characters.'), 400);
+    }
+    sets.push('display_name = ?');
+    values.push(displayName);
+  }
+
+  if (body.bio !== undefined) {
+    if (typeof body.bio !== 'string') {
+      return c.json(errorBody('bad_request', 'bio must be a string'), 400);
+    }
+    if (body.bio.length > 200) {
+      return c.json(errorBody('bad_request', 'Bio must be at most 200 characters.'), 400);
+    }
+    sets.push('bio = ?');
+    values.push(body.bio.trim());
+  }
+
+  db.prepare(`UPDATE users SET ${sets.join(', ')} WHERE id = ?`).run(...values, viewerId);
+  const user = readUser(db, viewerId);
+  if (!user) return c.json(errorBody('not_found', 'current user is missing'), 404);
+  return c.json(user);
+});
+
 api.post('/auth/logout', (c) => {
   const db = getDb();
   revokeSession(c, db);
@@ -425,14 +547,12 @@ api.patch('/me', async (c) => {
 
   if (body.handle !== undefined) {
     if (typeof body.handle !== 'string') return c.json(errorBody('bad_request', 'handle must be a string'), 400);
-    const handle = body.handle.trim().replace(/^@/, '').toLowerCase();
-    if (!/^[a-z0-9_]{3,20}$/.test(handle)) {
-      return c.json(errorBody('bad_request', 'handle must be 3-20 letters, numbers, or underscores'), 400);
-    }
-    const taken = stmt(db, 'SELECT id FROM users WHERE handle = ? COLLATE NOCASE AND id <> ?').get(handle, viewerId);
+    const validated = validateHandle(body.handle);
+    if (!validated.ok) return c.json(errorBody('bad_request', validated.reason), 400);
+    const taken = stmt(db, 'SELECT id FROM users WHERE handle = ? COLLATE NOCASE AND id <> ?').get(validated.handle, viewerId);
     if (taken) return c.json(errorBody('conflict', 'that handle is already taken'), 409);
-    sets.push('handle = ?');
-    values.push(handle);
+    sets.push('handle = ?', 'avatar_seed = ?');
+    values.push(validated.handle, validated.handle);
   }
   if (body.displayName !== undefined) {
     if (typeof body.displayName !== 'string') return c.json(errorBody('bad_request', 'displayName must be a string'), 400);

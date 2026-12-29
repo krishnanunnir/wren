@@ -364,8 +364,8 @@ function upsertGoogleUser(db: DatabaseSync, info: GoogleUserInfo): number {
          handle, display_name, bio, location, website,
          avatar_seed, avatar_color, avatar_url, banner_color,
          verified_type, followers_count, following_count, posts_count,
-         joined_at, is_me, persona_topics_json, persona_style, quality_score
-       ) VALUES (?, ?, '', '', '', ?, ?, ?, '#0f172a', 'none', 0, 0, 0, ?, 0, '[]', 'human', 0.65)`,
+         joined_at, is_me, needs_onboarding, persona_topics_json, persona_style, quality_score
+       ) VALUES (?, ?, '', '', '', ?, ?, ?, '#0f172a', 'none', 0, 0, 0, ?, 0, 1, '[]', 'human', 0.65)`,
     ).run(handle, displayName, handle, avatarColor, avatarUrl, now);
 
     const userId = Number(inserted.lastInsertRowid);

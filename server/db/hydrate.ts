@@ -49,6 +49,7 @@ interface UserRow {
   posts_count: number;
   joined_at: number;
   is_me: number;
+  needs_onboarding?: number;
   persona_topics_json: string;
   persona_style: string;
 }
@@ -247,6 +248,7 @@ export function hydrateUsers(
       postsCount: Number(row.posts_count),
       joinedAt: Number(row.joined_at),
       isMe: viewerId > 0 ? id === viewerId : bit(row.is_me),
+      ...(viewerId > 0 && id === viewerId && bit(row.needs_onboarding) ? { needsOnboarding: true } : {}),
       personaTopics: parseJson<string[]>(row.persona_topics_json, []),
       personaStyle: row.persona_style,
       isFollowing: following.has(id),

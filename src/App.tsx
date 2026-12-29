@@ -55,6 +55,9 @@ const ShortcutsModal = lazy(() =>
 const SignInView = lazy(() =>
   import('./components/SignInView').then((m) => ({ default: m.SignInView })),
 );
+const OnboardingView = lazy(() =>
+  import('./components/OnboardingView').then((m) => ({ default: m.OnboardingView })),
+);
 
 declare global {
   interface Window {
@@ -86,7 +89,7 @@ function consumeInlineBootstrap(): BootstrapResponse | null {
 }
 
 type Route =
-  | { name: 'home'; tab: FeedTab }
+  | { name: 'home' }
   | { name: 'explore'; topic: string | null }
   | { name: 'notifications' }
   | { name: 'bookmarks' }
@@ -106,18 +109,14 @@ interface ComposerState {
   quote: Post | null;
 }
 
-function parseTab(search: string): FeedTab {
-  return new URLSearchParams(search).get('tab') === 'following' ? 'following' : 'for_you';
-}
-
 function parseRoute(): Route {
   const path = window.location.pathname.replace(/\/+$/, '') || '/';
   const params = new URLSearchParams(window.location.search);
-  if (path === '/' || path === '/home') return { name: 'home', tab: parseTab(window.location.search) };
+  if (path === '/' || path === '/home') return { name: 'home' };
   if (path === '/explore') return { name: 'explore', topic: params.get('topic') };
   if (path === '/notifications') return { name: 'notifications' };
   if (path === '/bookmarks') return { name: 'bookmarks' };
-  if (path === '/algorithm' || path === '/lab') return { name: 'home', tab: 'for_you' };
+  if (path === '/algorithm' || path === '/lab') return { name: 'home' };
   if (path === '/search') return { name: 'search', query: params.get('q') ?? '' };
   const thread = /^\/post\/(\d+)$/.exec(path);
   if (thread) return { name: 'thread', postId: Number(thread[1]) };
@@ -168,19 +167,12 @@ export default function App() {
   const [composer, setComposer] = useState<ComposerState>({ open: false, replyTo: null, quote: null });
   const [shortcutsOpen, setShortcutsOpen] = useState(false);
   const [liveNotifications, setLiveNotifications] = useState<Notification[]>([]);
-  const [pendingCounts, setPendingCounts] = useState<Record<FeedTab, number>>({
-    for_you: 0,
-    following: 0,
-  });
+  const [pendingCount, setPendingCount] = useState(0);
 
-  const pendingRef = useRef<Record<FeedTab, Post[]>>({ for_you: [], following: [] });
-  const tabRef = useRef<FeedTab>('for_you');
+  const pendingRef = useRef<Post[]>([]);
   const noticeRef = useRef<Notification[]>([]);
   const postCache = useRef(new Map<Id, Post>());
   const hadInlineBootRef = useRef(Boolean(inlineBoot));
-
-  const activeTab: FeedTab = route.name === 'home' ? route.tab : 'for_you';
-  tabRef.current = activeTab;
 
   const pushToast = useCallback((message: string, action?: ToastAction) => {
     const id = Math.random().toString(36).slice(2);
@@ -204,7 +196,7 @@ export default function App() {
     const prevPath = window.location.pathname.replace(/\/+$/, '') || '/';
     // Save Home scroll position BEFORE scrolling to top (avoids saving 0 on unmount).
     if (prevPath === '/' || prevPath === '/home') {
-      window.sessionStorage.setItem(`wren:scroll:${tabRef.current}`, String(window.scrollY));
+      window.sessionStorage.setItem('wren:scroll:for_you', String(window.scrollY));
     }
     const samePage = window.location.pathname === target.split('?')[0];
     if (options?.replace) window.history.replaceState({}, '', target);
@@ -224,7 +216,7 @@ export default function App() {
     const path = window.location.pathname.replace(/\/+$/, '') || '/';
     if (path === '/algorithm' || path === '/lab') {
       window.history.replaceState({}, '', '/home');
-      setRoute({ name: 'home', tab: 'for_you' });
+      setRoute({ name: 'home' });
     }
   }, []);
 
@@ -238,7 +230,7 @@ export default function App() {
   const boot = useCallback(async () => {
     setBootError(null);
     try {
-      const data = await api.getBootstrap(tabRef.current);
+      const data = await api.getBootstrap();
       setAuthSession(data.session);
 
       if (!data.session.user) {
@@ -256,7 +248,7 @@ export default function App() {
 
       setCurrentUser(data.session.user);
       setInitialFeed(data.feed);
-      if (data.feed) setCached(`feed:${data.feed.tab}`, data.feed);
+      if (data.feed) setCached('feed:for_you', data.feed);
       if (data.explore) setCached('explore', data.explore);
       setTrends(data.explore?.trends ?? []);
       setWhoToFollow(data.whoToFollow);
@@ -275,15 +267,25 @@ export default function App() {
       // clear client state regardless
     }
     invalidateCache();
-    pendingRef.current = { for_you: [], following: [] };
+    pendingRef.current = [];
     noticeRef.current = [];
-    setPendingCounts({ for_you: 0, following: 0 });
+    setPendingCount(0);
     setLiveNotifications([]);
     setUnreadCount(0);
     setOverrides(new Map());
     setCurrentUser(null);
     await boot();
   }, [boot]);
+
+  const handleOnboardingComplete = useCallback(
+    (updatedUser: User) => {
+      invalidateCache();
+      setCurrentUser(updatedUser);
+      setAuthSession((prev) => (prev ? { ...prev, user: updatedUser } : prev));
+      void boot();
+    },
+    [boot],
+  );
 
   useEffect(() => {
     if (hadInlineBootRef.current) {
@@ -300,17 +302,16 @@ export default function App() {
   }, [boot]);
 
   const takePending = useCallback((): Post[] => {
-    const tab = tabRef.current;
-    const buffered = pendingRef.current[tab];
+    const buffered = pendingRef.current;
     if (!buffered.length) return [];
-    pendingRef.current[tab] = [];
-    setPendingCounts((prev) => ({ ...prev, [tab]: 0 }));
+    pendingRef.current = [];
+    setPendingCount(0);
     return buffered;
   }, []);
 
   // ---------- SSE (deferred past first paint so critical assets never contend) ----------
   useEffect(() => {
-    if (!currentUser) return;
+    if (!currentUser || currentUser.needsOnboarding) return;
     warmIdleRoutes();
     const meId = currentUser.id;
     let disconnect: (() => void) | null = null;
@@ -322,12 +323,11 @@ export default function App() {
             break;
           case 'post:new': {
             if (event.post.author.id === meId) break;
-            const tab = event.tab;
-            const list = pendingRef.current[tab];
+            const list = pendingRef.current;
             if (list.some((post) => post.id === event.post.id)) break;
             const next = [event.post, ...list].slice(0, 100);
-            pendingRef.current[tab] = next;
-            setPendingCounts((prev) => ({ ...prev, [tab]: next.length }));
+            pendingRef.current = next;
+            setPendingCount(next.length);
             break;
           }
           case 'engagement':
@@ -678,14 +678,6 @@ export default function App() {
     [closeComposer, composer.quote, composer.replyTo, createPost, pushToast],
   );
 
-  const changeTab = useCallback(
-    (tab: FeedTab) => {
-      const base = window.location.pathname === '/home' ? '/home' : '/';
-      navigate(tab === 'following' ? `${base}?tab=following` : base);
-    },
-    [navigate],
-  );
-
   // ---------- render ----------
   if (bootError) {
     return (
@@ -730,17 +722,26 @@ export default function App() {
     );
   }
 
+  if (currentUser.needsOnboarding) {
+    return (
+      <Suspense fallback={<div className="min-h-dvh bg-white" />}>
+        <OnboardingView
+          user={currentUser}
+          onComplete={handleOnboardingComplete}
+          onSignOut={() => void signOut()}
+        />
+      </Suspense>
+    );
+  }
+
   let content: ReactNode;
   switch (route.name) {
     case 'home':
       content = (
         <HomeView
-          key={route.tab}
           currentUser={currentUser}
-          tab={route.tab}
-          initialFeed={initialFeed && initialFeed.tab === route.tab ? initialFeed : null}
-          onTabChange={changeTab}
-          pendingCount={pendingCounts[route.tab]}
+          initialFeed={initialFeed}
+          pendingCount={pendingCount}
           takePending={takePending}
           overrides={overrides}
           actions={actions}
@@ -926,8 +927,8 @@ export default function App() {
       <ToastStack toasts={toasts} onDismiss={dismissToast} />
 
       <div className="sr-only" aria-live="polite" aria-atomic="true">
-        {pendingCounts[activeTab] > 0
-          ? `${pendingCounts[activeTab]} new posts available`
+        {pendingCount > 0
+          ? `${pendingCount} new posts available`
           : simEnabled
             ? 'Live network connected'
             : 'Live network paused'}

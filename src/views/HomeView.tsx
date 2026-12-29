@@ -14,7 +14,7 @@ import type {
 } from '../../shared/types';
 import { TOPIC_MAP } from '../../shared/topics';
 import { api } from '../lib/api';
-import { fetchSWR, getCached, prefetchFeed, setCached } from '../lib/cache';
+import { fetchSWR, getCached, setCached } from '../lib/cache';
 import { Composer } from '../components/Composer';
 import { NewPostsPill } from '../components/NewPostsPill';
 import { PostCard } from '../components/PostCard';
@@ -53,9 +53,7 @@ interface ToastAction {
 
 export interface HomeViewProps {
   currentUser: User;
-  tab: FeedTab;
   initialFeed?: FeedResponse | null;
-  onTabChange: (tab: FeedTab) => void;
   pendingCount: number;
   takePending: () => Post[];
   overrides: Map<Id, PostOverride>;
@@ -64,11 +62,6 @@ export interface HomeViewProps {
   onToast: (message: string, action?: ToastAction) => void;
   onCreatePost: (req: CreatePostRequest) => Promise<Post[]>;
 }
-
-const TAB_LABELS: { id: FeedTab; label: string }[] = [
-  { id: 'for_you', label: 'For You' },
-  { id: 'following', label: 'Following' },
-];
 
 export function applyOverrides(posts: Post[], overrides: Map<Id, PostOverride>): Post[] {
   if (!overrides.size) return posts;
@@ -196,9 +189,7 @@ function HiddenPostRow({ label, onUndo }: { label: string; onUndo: () => void })
 
 export function HomeView({
   currentUser,
-  tab,
   initialFeed,
-  onTabChange,
   pendingCount,
   takePending,
   overrides,
@@ -207,7 +198,8 @@ export function HomeView({
   onToast,
   onCreatePost,
 }: HomeViewProps) {
-  const cachedInitial = initialFeed ?? getCached<FeedResponse>(`feed:${tab}`);
+  const tab: FeedTab = 'for_you';
+  const cachedInitial = initialFeed ?? getCached<FeedResponse>('feed:for_you');
   const [items, setItems] = useState<Post[]>(() => cachedInitial?.items ?? []);
   const [cursor, setCursor] = useState<string | null>(() => cachedInitial?.nextCursor ?? null);
   const [loading, setLoading] = useState<boolean>(() => !cachedInitial);
@@ -382,55 +374,19 @@ export function HomeView({
   return (
     <div className="pb-20 md:pb-4">
       <header
-        className="sticky top-0 z-10 border-b border-[var(--color-hairline)]"
+        className="sticky top-0 z-10 flex h-[53px] items-center border-b border-[var(--color-hairline)] px-4"
         style={{
           background: 'rgba(255, 255, 255, 0.88)',
           backdropFilter: 'blur(12px) saturate(180%)',
           WebkitBackdropFilter: 'blur(12px) saturate(180%)',
         }}
       >
-        <div className="flex h-[48px] items-center px-4">
-          <h1
-            className="text-[20px] font-bold text-[var(--color-ink)]"
-            style={{ fontFamily: 'var(--font-display)' }}
-          >
-            Home
-          </h1>
-        </div>
-        <div role="tablist" aria-label="Home feed" className="flex">
-          {TAB_LABELS.map((entry) => {
-            const active = entry.id === tab;
-            return (
-              <button
-                key={entry.id}
-                type="button"
-                role="tab"
-                aria-selected={active}
-                onClick={() => onTabChange(entry.id)}
-                onMouseEnter={() => {
-                  if (!active) prefetchFeed(entry.id);
-                }}
-                onPointerDown={() => {
-                  if (!active) prefetchFeed(entry.id);
-                }}
-                className="relative flex h-[44px] flex-1 items-center justify-center transition-colors hover:bg-[var(--color-wash)]"
-              >
-                <span
-                  className={
-                    active
-                      ? 'text-[15px] font-bold text-[var(--color-ink)]'
-                      : 'text-[15px] font-medium text-[var(--color-ink-secondary)]'
-                  }
-                >
-                  {entry.label}
-                </span>
-                {active ? (
-                  <span className="absolute bottom-0 left-1/2 h-1 w-14 -translate-x-1/2 rounded-full bg-[var(--color-brand)]" />
-                ) : null}
-              </button>
-            );
-          })}
-        </div>
+        <h1
+          className="text-[20px] font-bold text-[var(--color-ink)]"
+          style={{ fontFamily: 'var(--font-display)' }}
+        >
+          Home
+        </h1>
       </header>
 
       {tunedChip ? (

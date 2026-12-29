@@ -91,8 +91,8 @@ export const loadShortcutsModal = () => import('../components/ShortcutsModal');
 /* Intent prefetching (JS chunk + API payload simultaneously)                  */
 /* -------------------------------------------------------------------------- */
 
-export function prefetchFeed(tab: FeedTab): void {
-  void fetchSWR(`feed:${tab}`, () => api.getFeed({ tab })).catch(() => undefined);
+export function prefetchFeed(): void {
+  void fetchSWR('feed:for_you', () => api.getFeed({ tab: 'for_you' })).catch(() => undefined);
 }
 
 export function prefetchExplore(topic?: string | null): void {
@@ -144,7 +144,7 @@ export function prefetchRoute(path: string): void {
   const params = new URLSearchParams(rawSearch);
 
   if (normalized === '/' || normalized === '/home') {
-    prefetchFeed(params.get('tab') === 'following' ? 'following' : 'for_you');
+    prefetchFeed();
     return;
   }
   if (normalized === '/explore') {

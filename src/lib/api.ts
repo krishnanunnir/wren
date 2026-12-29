@@ -147,6 +147,18 @@ export interface NotificationsResponse {
   unreadCount: number;
 }
 
+export interface HandleCheckResponse {
+  available: boolean;
+  normalized: string;
+  reason?: string;
+}
+
+export interface OnboardingRequest {
+  handle: string;
+  displayName?: string;
+  bio?: string;
+}
+
 export interface MePatch {
   handle?: string;
   displayName?: string;
@@ -438,8 +450,13 @@ export const api = {
   /* ---------- auth & bootstrap ---------- */
   getAuthSession: (): Promise<AuthSession> => get<AuthSession>('/auth/session'),
 
-  getBootstrap: (tab?: FeedTab): Promise<BootstrapResponse> =>
-    get<BootstrapResponse>(`/bootstrap${qs({ tab })}`),
+  getBootstrap: (): Promise<BootstrapResponse> => get<BootstrapResponse>('/bootstrap'),
+
+  checkHandle: (handle: string): Promise<HandleCheckResponse> =>
+    get<HandleCheckResponse>(`/auth/check-handle${qs({ handle })}`),
+
+  completeOnboarding: (body: OnboardingRequest): Promise<User> =>
+    send<User>('POST', '/auth/onboarding', body),
 
   logout: (): Promise<{ ok: boolean }> => send<{ ok: boolean }>('POST', '/auth/logout', {}),
 
