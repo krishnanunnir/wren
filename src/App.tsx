@@ -35,6 +35,7 @@ import { Composer } from './components/Composer';
 import { LeftDeskSlip, TopMasthead } from './components/LeftNav';
 import { Modal } from './components/Modal';
 import { RightRail } from './components/RightRail';
+import { SignInView } from './components/SignInView';
 import { ToastStack } from './components/Toast';
 import type { ToastItem } from './components/Toast';
 import { useKeyboardShortcuts } from './hooks/useKeyboardShortcuts';
@@ -51,9 +52,6 @@ const SearchView = lazy(() => loadSearchView().then((m) => ({ default: m.SearchV
 const ThreadView = lazy(() => loadThreadView().then((m) => ({ default: m.ThreadView })));
 const ShortcutsModal = lazy(() =>
   loadShortcutsModal().then((m) => ({ default: m.ShortcutsModal })),
-);
-const SignInView = lazy(() =>
-  import('./components/SignInView').then((m) => ({ default: m.SignInView })),
 );
 const OnboardingView = lazy(() =>
   import('./components/OnboardingView').then((m) => ({ default: m.OnboardingView })),
@@ -714,13 +712,11 @@ export default function App() {
     if (authSession && !authSession.user) {
       const nextPath = `${window.location.pathname}${window.location.search.replace(/([?&])auth_error=[^&]*&?/, '$1').replace(/[?&]$/, '')}` || '/home';
       return (
-        <Suspense fallback={<div className="min-h-dvh bg-desk" />}>
-          <SignInView
-            googleEnabled={authSession.googleEnabled}
-            authError={authError}
-            nextPath={nextPath === '/' ? '/home' : nextPath}
-          />
-        </Suspense>
+        <SignInView
+          googleEnabled={authSession.googleEnabled}
+          authError={authError}
+          nextPath={nextPath === '/' ? '/home' : nextPath}
+        />
       );
     }
     return (

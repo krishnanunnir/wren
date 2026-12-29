@@ -101,6 +101,104 @@ const indexHtmlBase = preloadLinks.length
   : rawIndexHtml;
 const linkHeaderValue = earlyLinkHeaders.join(', ');
 
+const prefetchLinksHtml = (() => {
+  const tags: string[] = [];
+  for (const assetPath of assetCache.keys()) {
+    if (
+      assetPath.startsWith('/assets/index-') ||
+      assetPath.startsWith('/assets/vendor-react-') ||
+      assetPath.startsWith('/assets/schibsted-grotesk-latin-wght') ||
+      assetPath.startsWith('/assets/source-sans-3-latin-wght')
+    ) {
+      tags.push(`<link rel="prefetch" href="${assetPath}" crossorigin />`);
+    }
+  }
+  return tags.join('\n  ');
+})();
+
+const SIGN_IN_ERRORS: Record<string, string> = {
+  access_denied: 'Google sign-in was cancelled. You can try again whenever you are ready.',
+  invalid_state: 'Your sign-in session expired. Please try again.',
+  token_exchange_failed: 'Could not complete sign-in with Google. Please try again.',
+  userinfo_failed: 'Could not fetch your Google profile. Please try again.',
+  google_not_configured: 'Google Sign-In is not configured on this server yet.',
+  oauth_failed: 'Something went wrong signing in with Google. Please try again.',
+};
+
+function escapeHtml(value: string): string {
+  return value
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;')
+    .replace(/'/g, '&#39;');
+}
+
+function renderSignInHtml(opts: { googleEnabled: boolean; authError: string | null; nextPath: string }): string {
+  const safeNext = opts.nextPath.startsWith('/') && !opts.nextPath.startsWith('//') ? opts.nextPath : '/home';
+  const loginHref = `/api/auth/google?next=${encodeURIComponent(safeNext === '/' ? '/home' : safeNext)}`;
+  const errorText = opts.authError
+    ? (SIGN_IN_ERRORS[opts.authError] ?? `Sign-in failed (${opts.authError}).`)
+    : null;
+
+  return `<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <meta name="color-scheme" content="light" />
+  <meta name="theme-color" content="#F2F3EF" />
+  <link rel="dns-prefetch" href="https://accounts.google.com" />
+  <link rel="preconnect" href="https://accounts.google.com" crossorigin />
+  ${prefetchLinksHtml}
+  <title>Sign in — Wren</title>
+  <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='8' fill='%230E6B58'/%3E%3Cg transform='translate(5.5 6.8) scale(0.66)'%3E%3Cpath d='M3.6 6.4 L9.9 25.6 L16 9.2 L22.1 25.6 L28.4 6.4' fill='none' stroke='%23ffffff' stroke-width='5.6' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/g%3E%3C/svg%3E" />
+  <style>
+    :root{color-scheme:light}
+    *{box-sizing:border-box}
+    body{margin:0;min-height:100dvh;display:flex;align-items:center;justify-content:center;padding:48px 24px;background:#f2f3ef;color:#141718;font-family:ui-sans-serif,system-ui,-apple-system,"Segoe UI",Roboto,Helvetica,Arial,sans-serif;-webkit-font-smoothing:antialiased}
+    .card{width:100%;max-width:420px;background:#fff;border:1px solid #dfe3dc;border-radius:15px;padding:32px;box-shadow:0 1px 2px rgb(20 23 24/.035),0 4px 12px rgb(20 23 24/.015)}
+    .brand{display:flex;align-items:center;gap:10px}
+    .mark{width:36px;height:36px;border-radius:10px;background:linear-gradient(160deg,#117c66 0%,#0b5949 100%);display:grid;place-items:center;box-shadow:0 1px 2px rgb(14 107 88/.28)}
+    .word{font-size:24px;font-weight:800;letter-spacing:-.035em;color:#141718}
+    h1{margin:24px 0 0;font-size:26px;font-weight:700;line-height:1.18;letter-spacing:-.03em;color:#141718}
+    .sub{margin:8px 0 0;font-size:15px;line-height:1.55;color:#4b545c}
+    .err{margin-top:20px;border-radius:12px;border:1px solid rgb(201 48 56/.25);background:#fdecee;padding:10px 14px;font-size:13px;line-height:1.45;color:#a8222a}
+    .cta-wrap{margin-top:24px}
+    .cta{display:flex;align-items:center;justify-content:center;gap:12px;width:100%;height:48px;padding:0 20px;border-radius:11px;border:1px solid #c8cfc4;background:#fff;color:#141718;font-size:15px;font-weight:600;text-decoration:none;box-shadow:0 1px 2px rgb(20 23 24/.04);transition:border-color .14s ease,background-color .14s ease,transform .09s ease}
+    .cta:hover{border-color:#bcdfd4;background:#f6f7f4}
+    .cta:active{transform:scale(.99)}
+    .cta:focus-visible{outline:2px solid #0e6b58;outline-offset:2px}
+    .unconf{border-radius:12px;border:1px solid #dfe3dc;background:#e9ece6;padding:12px 16px;font-size:13px;line-height:1.5;color:#4b545c}
+    .note{margin:20px 0 0;font-size:12px;line-height:1.6;color:#4b545c}
+    .note a{color:#095243;font-weight:600;text-decoration:none}
+    .note a:hover{text-decoration:underline}
+  </style>
+</head>
+<body>
+  <main class="card">
+    <div class="brand">
+      <span class="mark" aria-hidden="true">
+        <svg width="20" height="20" viewBox="0 0 32 32" fill="none"><path d="M4.5 7.5L10.5 24.5L16 10.5L21.5 24.5L27.5 7.5" stroke="#fff" stroke-width="4" stroke-linecap="round" stroke-linejoin="round"/></svg>
+      </span>
+      <span class="word">Wren</span>
+    </div>
+    <h1>Sign in to join the feed</h1>
+    <p class="sub">Post, reply, follow people, and get a real-time feed ranked around what you actually read.</p>
+    ${errorText ? `<div role="alert" class="err">${escapeHtml(errorText)}</div>` : ''}
+    <div class="cta-wrap">
+      ${
+        opts.googleEnabled
+          ? `<a class="cta" href="${escapeHtml(loginHref)}"><svg width="20" height="20" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path fill="#4285F4" d="M23.49 12.27c0-.79-.07-1.55-.2-2.27H12v4.3h6.44a5.5 5.5 0 0 1-2.39 3.61v3h3.87c2.26-2.08 3.57-5.15 3.57-8.64Z"/><path fill="#34A853" d="M12 24c3.24 0 5.95-1.07 7.93-2.91l-3.87-3c-1.07.72-2.44 1.14-4.06 1.14-3.12 0-5.77-2.11-6.72-4.95H1.28v3.1A12 12 0 0 0 12 24Z"/><path fill="#FBBC05" d="M5.28 14.28A7.2 7.2 0 0 1 4.9 12c0-.79.14-1.56.38-2.28v-3.1H1.28A12 12 0 0 0 0 12c0 1.94.46 3.77 1.28 5.38l4-3.1Z"/><path fill="#EA4335" d="M12 4.77c1.76 0 3.34.61 4.58 1.8l3.44-3.44C17.95 1.19 15.24 0 12 0A12 12 0 0 0 1.28 6.62l4 3.1c.95-2.84 3.6-4.95 6.72-4.95Z"/></svg><span>Continue with Google</span></a>`
+          : `<div class="unconf">Google Sign-In is not configured yet. Set <code>GOOGLE_CLIENT_ID</code> and <code>GOOGLE_CLIENT_SECRET</code> in the server environment to enable sign-in.</div>`
+      }
+    </div>
+    <p class="note">Your Google name and photo create your Wren profile. You can customize your handle and bio any time. <a href="/privacy">Privacy Policy</a></p>
+  </main>
+</body>
+</html>`;
+}
+
 function safeInlineJson(value: unknown): string {
   return JSON.stringify(value)
     .replace(/</g, '\\u003c')
@@ -293,11 +391,29 @@ if (hasDist) {
     const isHome = reqPath === '/' || reqPath === '/home' || reqPath === '/algorithm' || reqPath === '/lab';
     const tab = c.req.query('tab') === 'following' ? 'following' : 'for_you';
     const payload = buildBootstrapPayload(c, db, { tab, includeFeed: isHome });
+
+    c.header('Cache-Control', 'private, no-store');
+    c.header('CDN-Cache-Control', 'no-store');
+
+    // Zero-JS instant SSR Sign-In page for signed-out visitors: paints on the
+    // first HTTP response without waiting for React, CSS, fonts, or lazy chunks.
+    if (!payload.session.user && payload.session.authRequired) {
+      const rawUrl = new URL(c.req.url);
+      const authError = rawUrl.searchParams.get('auth_error');
+      rawUrl.searchParams.delete('auth_error');
+      const nextPath = `${rawUrl.pathname}${rawUrl.search}` || '/home';
+      return c.html(
+        renderSignInHtml({
+          googleEnabled: payload.session.googleEnabled,
+          authError,
+          nextPath,
+        }),
+      );
+    }
+
     // Non-parser-blocking JSON script tag (doesn't wait on CSSOM like executable <script>).
     const bootstrapTag = `<script id="__wren_bootstrap" type="application/json">${safeInlineJson(payload)}</script>`;
     const html = indexHtmlBase.replace('</body>', `    ${bootstrapTag}\n  </body>`);
-    c.header('Cache-Control', 'private, no-store');
-    c.header('CDN-Cache-Control', 'no-store');
     if (linkHeaderValue) c.header('Link', linkHeaderValue);
     return c.html(html);
   });
