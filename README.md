@@ -56,9 +56,9 @@ Wren supports Google OAuth 2.0 (Authorization Code + PKCE) with HttpOnly SQLite-
 
 ## Hosting on GCP
 
-**Production deployment:** [https://wren.bizzaretor.com](https://wren.bizzaretor.com) — running on GCP project `<GCP_PROJECT_ID>` (`wren-vm`, `e2-micro` in `us-central1-a`) with Docker, persistent SQLite at `/var/lib/wren-data`, Caddy HTTPS, and Cloudflare Proxy.
+**Production deployment:** [https://wren.bizzaretor.com](https://wren.bizzaretor.com) — see [docs/DEPLOYMENT.md](docs/DEPLOYMENT.md) for the full architecture, one-command redeploy (`./deploy/redeploy.sh`), backups, and troubleshooting.
 
-Two deployment scripts are included under `deploy/`:
+Two provisioning scripts are included under `deploy/`:
 
 1. **Always Free Compute Engine (`e2-micro`, recommended for persistent SQLite):**
    ```bash
