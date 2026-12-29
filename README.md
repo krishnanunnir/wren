@@ -1,6 +1,8 @@
 # Wren
 
-A fast, light-theme Twitter-style social web app powered by a 5-stage real-time feed ranking engine, online EMA interest learning, SQLite FTS5 search, and a live SSE network simulator.
+A fast, light-theme Twitter-style social web app powered by a 5-stage real-time feed ranking engine, online EMA interest learning, SQLite FTS5 search, and live SSE updates.
+
+**Live site:** [https://wren.bizzaretor.com](https://wren.bizzaretor.com)
 
 ## Quick start
 
@@ -53,6 +55,8 @@ Wren supports Google OAuth 2.0 (Authorization Code + PKCE) with HttpOnly SQLite-
 - **Google Sign-In enabled:** Copy `.env.example` to `.env`, set `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET`, `SESSION_SECRET`, and `WREN_BASE_URL`, and register `<WREN_BASE_URL>/api/auth/google/callback` as an Authorized Redirect URI in Google Cloud Console (**Google Auth Platform → Clients → Web application**).
 
 ## Hosting on GCP
+
+**Production deployment:** [https://wren.bizzaretor.com](https://wren.bizzaretor.com) — running on GCP project `<GCP_PROJECT_ID>` (`wren-vm`, `e2-micro` in `us-central1-a`) with Docker, persistent SQLite at `/var/lib/wren-data`, Caddy HTTPS, and Cloudflare Proxy.
 
 Two deployment scripts are included under `deploy/`:
 
