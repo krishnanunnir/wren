@@ -24,15 +24,15 @@ import {
 /* -------------------------------------------------------------------------- */
 
 const W = 640;
-const PAPER = '#fcfcfd';
+const PAPER = '#fafbf9';
 const CARD = '#ffffff';
-const GRID_LINE = '#e7ecf0';
-const RULE = '#cfd9de';
-const INK = '#0f1419';
-const INK_2 = '#536471';
-const INK_3 = '#8b98a5';
-const TRACK = '#f1f4f7';
-const DEFAULT_ACCENT = '#0f70f5';
+const GRID_LINE = '#dfe3dc';
+const RULE = '#c8cfc4';
+const INK = '#141718';
+const INK_2 = '#4b545c';
+const INK_3 = '#606a73';
+const TRACK = '#f2f3ef';
+const DEFAULT_ACCENT = '#0e6b58';
 
 const NUM = new Intl.NumberFormat('en-US');
 
@@ -1011,11 +1011,11 @@ const KEYWORDS = new Set([
 
 const TOKEN_COLORS: Record<TokenClass, string> = {
   plain: INK,
-  kw: '#0b5cd7',
-  str: '#007a54',
-  num: '#9a5b00',
-  com: '#8b98a5',
-  fn: '#0f1419',
+  kw: '#0e6b58',
+  str: '#0a6144',
+  num: '#a35e0b',
+  com: '#606a73',
+  fn: '#141718',
 };
 
 interface LineToken {
@@ -1221,19 +1221,19 @@ export function CodeCardView({ card, code }: CodeCardViewProps) {
         }}
       >
         <pre
+          className="text-[12px] sm:text-[13px]"
           style={{
             margin: 0,
-            padding: '12px 16px',
+            padding: '12px 0',
             overflowX: 'auto',
             overscrollBehaviorX: 'contain',
             fontFamily: 'var(--font-mono)',
-            fontSize: '0.8125rem',
             lineHeight: '20px',
             fontFeatureSettings: 'var(--font-feature-mono)',
             tabSize: 2,
           }}
         >
-          <code>
+          <code style={{ display: 'block', width: 'max-content', minWidth: '100%' }}>
             {lines.map((line, index) => {
               const lineNo = index + 1;
               const isHot = highlight.has(lineNo);
@@ -1242,12 +1242,11 @@ export function CodeCardView({ card, code }: CodeCardViewProps) {
                   key={lineNo}
                   style={{
                     display: 'grid',
-                    gridTemplateColumns: '2.2ch minmax(0, 1fr)',
+                    gridTemplateColumns: '2.2ch auto',
                     gap: 12,
-                    background: isHot ? 'color-mix(in oklab, var(--color-brand) 6%, transparent)' : undefined,
-                    boxShadow: isHot ? 'inset 3px 0 0 var(--color-brand)' : undefined,
-                    marginInline: -16,
-                    paddingInline: 16,
+                    background: isHot ? 'color-mix(in oklab, var(--color-brand) 7%, transparent)' : undefined,
+                    paddingLeft: 14,
+                    paddingRight: 28,
                   }}
                 >
                   <span
@@ -1280,6 +1279,19 @@ export function CodeCardView({ card, code }: CodeCardViewProps) {
             })}
           </code>
         </pre>
+
+        <div
+          aria-hidden="true"
+          style={{
+            position: 'absolute',
+            top: 0,
+            right: 0,
+            bottom: 0,
+            width: 28,
+            pointerEvents: 'none',
+            background: 'linear-gradient(to left, var(--color-code-bg) 16%, transparent)',
+          }}
+        />
 
         {collapsible && !expanded ? (
           <div

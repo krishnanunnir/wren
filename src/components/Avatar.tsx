@@ -341,10 +341,10 @@ export function Avatar({
           display: 'block',
           width: size,
           height: size,
-          borderRadius: '50%',
+          borderRadius: '24%',
           objectFit: 'cover',
           flex: 'none',
-          boxShadow: 'inset 0 0 0 1px rgb(15 20 25 / 0.08)',
+          boxShadow: 'inset 0 0 0 1px rgb(20 23 24 / 0.09)',
         }}
       />
     );
@@ -376,7 +376,7 @@ export function Avatar({
       role="img"
       aria-label={name ? `${name} avatar` : `${seedValue} avatar`}
       focusable="false"
-      style={{ display: 'block', borderRadius: '50%', flex: 'none' }}
+      style={{ display: 'block', borderRadius: '24%', flex: 'none' }}
     >
       <defs>
         <linearGradient id={gradientId} x1="0" y1="0" x2="1" y2="1">
@@ -384,7 +384,7 @@ export function Avatar({
           <stop offset="1" stopColor={palette.bg1} />
         </linearGradient>
         <clipPath id={clipId}>
-          <circle cx="48" cy="48" r="48" />
+          <rect x="0" y="0" width="96" height="96" rx="23" ry="23" />
         </clipPath>
       </defs>
 
@@ -393,14 +393,16 @@ export function Avatar({
         <g transform={shapeTransform}>
           {composition(mode, palette, seedValue, initials)}
         </g>
-        {/* Keeps a light palette from bleeding into the white timeline. */}
-        <circle
-          cx="48"
-          cy="48"
-          r="47.3"
+        <rect
+          x="0.75"
+          y="0.75"
+          width="94.5"
+          height="94.5"
+          rx="22.5"
+          ry="22.5"
           fill="none"
-          stroke="rgb(15 20 25 / 0.10)"
-          strokeWidth="1.4"
+          stroke="rgb(20 23 24 / 0.11)"
+          strokeWidth="1.5"
         />
       </g>
     </svg>

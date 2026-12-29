@@ -127,108 +127,98 @@ export function ThreadView({
   );
 
   return (
-    <div className="pb-24 md:pb-8">
-      <header
-        className="sticky top-0 z-10 flex h-[53px] items-center gap-6 border-b border-[var(--color-hairline)] px-4"
-        style={{ background: 'rgba(255, 255, 255, 0.88)', backdropFilter: 'blur(12px)' }}
-      >
+    <div className="flex flex-col gap-3.5">
+      <header className="field-card flex items-center gap-3 px-4 py-3">
         <button
           type="button"
           onClick={onBack}
           aria-label="Back"
-          className="-ml-2 flex h-10 w-10 items-center justify-center rounded-full text-[var(--color-ink)] transition-colors hover:bg-[var(--color-wash)]"
+          className="flex size-9 items-center justify-center rounded-[9px] text-ink transition-colors hover:bg-desk"
         >
-          <BackIcon size={20} />
+          <BackIcon size={19} />
         </button>
-        <h1 className="text-[20px] font-bold text-[var(--color-ink)]" style={{ fontFamily: 'var(--font-display)' }}>
-          Post
+        <h1 className="font-display text-[18px] font-bold text-ink">
+          Thread
         </h1>
       </header>
 
       {loading ? (
-        <div className="px-4 py-6" aria-hidden="true">
-          <div className="h-3 w-32 rounded bg-[var(--color-sunken)]" />
-          <div className="mt-4 h-4 w-full rounded bg-[var(--color-soft)]" />
-          <div className="mt-2 h-4 w-5/6 rounded bg-[var(--color-soft)]" />
+        <div className="field-card space-y-3 p-5" aria-hidden="true">
+          <div className="skeleton h-3.5 w-32" />
+          <div className="skeleton h-4 w-full" />
+          <div className="skeleton h-4 w-5/6" />
         </div>
       ) : error || !focal ? (
-        <div className="px-6 py-14 text-center">
-          <p className="text-[15px] font-semibold text-[var(--color-ink)]">{error ?? 'Post not found'}</p>
+        <div className="field-card px-6 py-14 text-center">
+          <p className="font-display text-[16px] font-bold text-ink">{error ?? 'Post not found'}</p>
           <button
             type="button"
             onClick={() => onNavigate('/')}
-            className="mt-3 rounded-full bg-[var(--color-brand-solid)] px-4 py-2 text-[14px] font-semibold text-white hover:bg-[var(--color-brand-solid-hover)]"
+            className="mt-4 rounded-[9px] bg-brand-solid px-4 py-2 text-[14px] font-semibold text-white hover:bg-brand-solid-hover"
           >
             Back to Home
           </button>
         </div>
       ) : (
-        <div>
-          {ancestors.map((ancestor) => (
-            <AncestorRow key={ancestor.id} post={ancestor} onOpen={() => actions.open(ancestor.id)} />
-          ))}
-
-          <div className="border-b border-[var(--color-hairline)]">
-            <div className="pt-3">
-              <PostRow post={focal} actions={actions} variant="detail" />
+        <div className="flex flex-col gap-3.5">
+          {ancestors.length > 0 && (
+            <div className="field-card py-2">
+              {ancestors.map((ancestor) => (
+                <AncestorRow key={ancestor.id} post={ancestor} onOpen={() => actions.open(ancestor.id)} />
+              ))}
             </div>
-            <div className="px-4">
-              <p className="text-[13px] leading-4 tabular-nums text-[var(--color-ink-secondary)]">
-                {formatFullDateTime(focal.createdAt)}
-                <span>{` · ${formatCompact(focal.counts.views)} Views`}</span>
-              </p>
-              <div className="mt-3 flex flex-wrap items-center gap-x-5 gap-y-1 border-t border-[var(--color-hairline)] py-3 text-[13px] tabular-nums text-[var(--color-ink-secondary)]">
+          )}
+
+          <div className="flex flex-col gap-2">
+            <PostRow post={focal} actions={actions} variant="detail" />
+            <div className="flex flex-wrap items-center justify-between gap-2 px-2 font-mono text-[12px] tabular-nums text-ink-tertiary">
+              <span>
+                {formatFullDateTime(focal.createdAt)} · {formatCompact(focal.counts.views)} views
+              </span>
+              <div className="flex flex-wrap items-center gap-x-4 gap-y-1">
                 <span>
-                  <strong className="font-semibold text-[var(--color-ink)]">
-                    {formatCompact(focal.counts.replies)}
-                  </strong>{' '}
-                  Replies
+                  <strong className="font-semibold text-ink">{formatCompact(focal.counts.replies)}</strong> replies
                 </span>
                 <span>
-                  <strong className="font-semibold text-[var(--color-ink)]">
-                    {formatCompact(focal.counts.reposts)}
-                  </strong>{' '}
-                  Reposts
+                  <strong className="font-semibold text-ink">{formatCompact(focal.counts.reposts)}</strong> reposts
                 </span>
                 <span>
-                  <strong className="font-semibold text-[var(--color-ink)]">
-                    {formatCompact(focal.counts.likes)}
-                  </strong>{' '}
-                  Likes
+                  <strong className="font-semibold text-ink">{formatCompact(focal.counts.likes)}</strong> likes
                 </span>
                 <span>
-                  <strong className="font-semibold text-[var(--color-ink)]">
-                    {formatCompact(focal.counts.bookmarks)}
-                  </strong>{' '}
-                  Bookmarks
+                  <strong className="font-semibold text-ink">{formatCompact(focal.counts.bookmarks)}</strong> saved
                 </span>
               </div>
             </div>
           </div>
 
-          <Composer
-            currentUser={currentUser}
-            replyTo={focal}
-            hideEmbeddedReply
-            onSubmit={submitReply}
-            placeholder="Post your reply"
-          />
+          <div className="field-card overflow-hidden">
+            <Composer
+              currentUser={currentUser}
+              replyTo={focal}
+              hideEmbeddedReply
+              onSubmit={submitReply}
+              placeholder="Write a reply…"
+            />
+          </div>
 
-          <div className="flex items-center justify-between border-b border-[var(--color-hairline)] px-4 py-2.5">
-            <h2 className="text-[15px] font-bold text-[var(--color-ink)]">Replies</h2>
-            <span className="text-[13px] text-[var(--color-ink-secondary)]">Ranked by relevance</span>
+          <div className="flex items-center justify-between px-1 pt-1">
+            <h2 className="font-display text-[15px] font-bold text-ink">Replies</h2>
+            <span className="font-mono text-[11.5px] text-ink-tertiary">Ranked by relevance</span>
           </div>
 
           {rankedReplies.length ? (
-            rankedReplies.map((reply) => (
-              <div key={reply.id} data-feed-item="">
-                <PostRow post={reply} actions={actions} variant="reply" />
-              </div>
-            ))
+            <div className="flex flex-col gap-3">
+              {rankedReplies.map((reply) => (
+                <div key={reply.id} data-feed-item="">
+                  <PostRow post={reply} actions={actions} variant="reply" />
+                </div>
+              ))}
+            </div>
           ) : (
-            <div className="px-6 py-12 text-center">
-              <p className="text-[15px] font-semibold text-[var(--color-ink)]">No replies yet</p>
-              <p className="mt-1 text-[14px] text-[var(--color-ink-secondary)]">
+            <div className="field-card px-6 py-12 text-center">
+              <p className="font-display text-[15px] font-bold text-ink">No replies yet</p>
+              <p className="mt-1 text-[14px] text-ink-secondary">
                 Be the first to add something worth reading.
               </p>
             </div>

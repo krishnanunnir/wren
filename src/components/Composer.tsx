@@ -387,17 +387,17 @@ export function Composer({
   return (
     <div
       className={cx(
-        mode === 'modal' ? 'px-4 pt-3 pb-4' : 'border-b border-hairline px-4 py-3',
+        mode === 'modal' ? 'px-5 pt-4 pb-5' : 'px-5 py-4',
       )}
       onClick={onContainerClick}
       onKeyDown={onContainerKeyDown}
     >
       {replyTo && (
-        <p className="mb-2 pl-[52px] text-sm text-ink-secondary">
+        <p className="mb-2 pl-[46px] text-[13.5px] text-ink-secondary">
           Replying to{' '}
           <button
             type="button"
-            className="text-brand-ink hover:underline"
+            className="font-mono text-[12.5px] text-brand-ink hover:underline"
             onClick={() => segmentRefs.current[0]?.focus()}
           >
             @{replyTo.author.handle}
@@ -407,13 +407,13 @@ export function Composer({
 
       <div className="flex flex-col">
         {segments.map((segment, index) => (
-          <div key={segment.key} className="grid grid-cols-[40px_minmax(0,1fr)] gap-3">
+          <div key={segment.key} className="grid grid-cols-[34px_minmax(0,1fr)] gap-3">
             <div className="flex flex-col items-center self-stretch">
-              <Avatar seed={currentUser.handle} color={currentUser.avatarColor} avatarUrl={currentUser.avatarUrl} displayName={currentUser.displayName} size={40} />
+              <Avatar seed={currentUser.handle} color={currentUser.avatarColor} avatarUrl={currentUser.avatarUrl} displayName={currentUser.displayName} size={34} />
               {index < segments.length - 1 && (
                 <span
                   aria-hidden="true"
-                  className="mt-1 w-0.5 flex-1 rounded-pill bg-hairline-strong"
+                  className="mt-1.5 w-0.5 flex-1 rounded-pill bg-hairline-strong"
                 />
               )}
             </div>
@@ -463,7 +463,7 @@ export function Composer({
         ))}
       </div>
 
-      <div className="pl-[52px]">
+      <div>
         {hasBody && (
           <button
             type="button"
@@ -709,66 +709,72 @@ export function Composer({
           </div>
         )}
 
-        {expanded && (
-          <div className="mt-3 flex items-center gap-1 border-t border-hairline pt-3">
-            <ToolButton
-              label={poll ? 'Remove poll' : 'Add a poll'}
-              active={poll !== null}
-              onClick={() => {
-                setPollTouched(false);
-                setPoll((prev) => (prev ? null : { options: ['', ''], hours: 24 }));
-              }}
-            >
-              <PollIcon size={20} />
-            </ToolButton>
-            <ToolButton
-              label={code ? 'Remove code snippet' : 'Add a code snippet'}
-              active={code !== null}
-              onClick={() =>
-                setCode((prev) =>
-                  prev ? null : { language: 'typescript', filename: '', code: '' },
-                )
-              }
-            >
-              <CodeIcon size={20} />
-            </ToolButton>
-            <ToolButton
-              label="Attach a visual"
-              active={chart !== null || visualsOpen}
-              onClick={() => setVisualsOpen((prev) => !prev)}
-            >
-              <ImageIcon size={20} />
-            </ToolButton>
+        <div className="mt-3 flex items-center gap-1.5 border-t border-hairline-soft pt-3">
+          <ToolButton
+            label={code ? 'Remove code snippet' : 'Add a code snippet'}
+            text="Code"
+            active={code !== null}
+            onClick={() => {
+              setFocused(true);
+              setCode((prev) =>
+                prev ? null : { language: 'typescript', filename: '', code: '' },
+              );
+            }}
+          >
+            <CodeIcon size={15} />
+          </ToolButton>
+          <ToolButton
+            label={poll ? 'Remove poll' : 'Add a poll'}
+            text="Poll"
+            active={poll !== null}
+            onClick={() => {
+              setFocused(true);
+              setPollTouched(false);
+              setPoll((prev) => (prev ? null : { options: ['', ''], hours: 24 }));
+            }}
+          >
+            <PollIcon size={15} />
+          </ToolButton>
+          <ToolButton
+            label="Attach a visual"
+            text="Chart"
+            active={chart !== null || visualsOpen}
+            onClick={() => {
+              setFocused(true);
+              setVisualsOpen((prev) => !prev);
+            }}
+          >
+            <ImageIcon size={15} />
+          </ToolButton>
 
-            <div className="ml-auto flex items-center gap-3">
-              <CharRing used={used} remaining={remaining} />
-              <span aria-live="polite" className="sr-only">
-                {remaining <= 0
-                  ? 'Over the character limit'
-                  : remaining <= 20
-                    ? `${remaining} characters left`
-                    : ''}
-              </span>
-              <button
-                type="button"
-                onClick={() => void submit()}
-                disabled={!canSubmit}
-                aria-disabled={!canSubmit}
-                className="inline-flex h-9 min-w-[68px] items-center justify-center rounded-pill bg-brand-solid px-4 text-base font-bold text-white transition-colors hover:bg-brand-solid-hover active:scale-[0.97] disabled:bg-disabled-bg disabled:text-disabled-ink disabled:active:scale-100"
-              >
-                {submitting ? (
-                  <span
-                    aria-hidden="true"
-                    className="size-4 animate-spin rounded-full border-2 border-white/40 border-t-white"
-                  />
-                ) : (
-                  'Post'
-                )}
-                <span className="sr-only">{submitting ? 'Posting' : ''}</span>
-              </button>
-            </div>
+          <div className="ml-auto flex items-center gap-3">
+            {used > 0 && <CharRing used={used} remaining={remaining} />}
+            <span aria-live="polite" className="sr-only">
+              {remaining <= 0
+                ? 'Over the character limit'
+                : remaining <= 20
+                  ? `${remaining} characters left`
+                  : ''}
+            </span>
+            <button
+              type="button"
+              onClick={() => void submit()}
+              disabled={!canSubmit}
+              aria-disabled={!canSubmit}
+              className="inline-flex h-[34px] min-w-[68px] items-center justify-center rounded-[9px] bg-brand-solid px-4 font-display text-[13.5px] font-bold text-white shadow-[0_1px_2px_rgb(14_107_88/0.25)] transition-all hover:bg-brand-solid-hover active:scale-[0.97] disabled:bg-brand-solid/55 disabled:text-white disabled:shadow-none disabled:active:scale-100"
+            >
+              {submitting ? (
+                <span
+                  aria-hidden="true"
+                  className="size-4 animate-spin rounded-full border-2 border-white/40 border-t-white"
+                />
+              ) : (
+                'Post'
+              )}
+              <span className="sr-only">{submitting ? 'Posting' : ''}</span>
+            </button>
           </div>
-        )}
+        </div>
 
         {error && (
           <p role="alert" className="mt-2 text-sm text-danger-ink">
@@ -799,11 +805,13 @@ function EmbeddedPost({ post }: { post: Post }) {
 
 function ToolButton({
   label,
+  text,
   active,
   onClick,
   children,
 }: {
   label: string;
+  text: string;
   active?: boolean;
   onClick: () => void;
   children: ReactNode;
@@ -816,11 +824,14 @@ function ToolButton({
       aria-pressed={active}
       title={label}
       className={cx(
-        'grid size-9 place-items-center rounded-full transition-colors',
-        active ? 'bg-brand-tint text-brand' : 'text-brand hover:bg-brand-tint',
+        'inline-flex h-8 items-center gap-1.5 rounded-[8px] px-2.5 text-[12.5px] font-semibold transition-colors',
+        active
+          ? 'bg-brand-tint text-brand-ink'
+          : 'bg-desk text-ink-secondary hover:bg-sunken hover:text-ink',
       )}
     >
       {children}
+      <span>{text}</span>
     </button>
   );
 }
@@ -920,7 +931,7 @@ function AutoTextarea({
           ? ({ fieldSizing: 'content', maxHeight } as CSSProperties)
           : { maxHeight }
       }
-      className="min-h-12 w-full resize-none border-0 bg-transparent p-0 text-xl leading-7 text-ink outline-none placeholder:text-ink-tertiary"
+      className="min-h-9 w-full resize-none border-0 bg-transparent pt-1 text-[16px] leading-[1.5] text-ink outline-none placeholder:text-ink-tertiary"
     />
   );
 }

@@ -99,12 +99,17 @@ export function OnboardingView({ user, onComplete, onSignOut }: OnboardingViewPr
   };
 
   return (
-    <div className="flex min-h-dvh items-center justify-center bg-white px-6 py-12">
-      <div className="w-full max-w-[440px] rounded-2xl border border-[var(--color-hairline)] bg-white p-8 shadow-sm">
+    <div className="flex min-h-dvh items-center justify-center bg-desk px-6 py-12">
+      <div className="field-card w-full max-w-[440px] p-8">
         <div className="flex items-center justify-between">
-          <div className="flex items-center gap-2.5 text-[var(--color-brand)]">
-            <WrenMark size={30} />
-            <span className="font-display text-[22px] font-bold tracking-[-0.03em] text-[var(--color-ink)]">
+          <div className="flex items-center gap-2.5">
+            <span
+              className="grid size-8 place-items-center rounded-[9px] text-white"
+              style={{ background: 'linear-gradient(160deg, #117C66 0%, #0B5949 100%)' }}
+            >
+              <WrenMark size={18} />
+            </span>
+            <span className="font-display text-[22px] font-extrabold tracking-[-0.03em] text-ink">
               Wren
             </span>
           </div>
@@ -199,7 +204,7 @@ export function OnboardingView({ user, onComplete, onSignOut }: OnboardingViewPr
           <button
             type="submit"
             disabled={!canSubmit}
-            className="flex h-12 w-full items-center justify-center rounded-full bg-[var(--color-brand-solid)] px-5 text-[15px] font-semibold text-white transition-colors hover:bg-[var(--color-brand-solid-hover)] disabled:cursor-not-allowed disabled:opacity-50"
+            className="flex h-11 w-full items-center justify-center rounded-[10px] bg-brand-solid px-5 font-display text-[15px] font-bold text-white transition-colors hover:bg-brand-solid-hover disabled:cursor-not-allowed disabled:opacity-50"
           >
             {submitting ? 'Creating your profile…' : 'Continue to Wren'}
           </button>

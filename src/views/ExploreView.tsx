@@ -33,10 +33,7 @@ function TrendRow({ trend, onOpen }: { trend: TrendItem; onOpen: () => void }) {
       className="flex w-full items-start gap-3 rounded-lg px-2 py-2.5 text-left transition-colors hover:bg-[var(--color-wash)]"
     >
       <span className="min-w-0 flex-1">
-        <span className="block text-[13px] leading-4 text-[var(--color-ink-secondary)]">
-          Trending
-        </span>
-        <span className="mt-0.5 block text-[15px] font-bold leading-5 text-[var(--color-ink)]">
+        <span className="block font-display text-[15px] font-bold leading-5 text-[var(--color-ink)]">
           {trend.label}
         </span>
         <span className="mt-0.5 line-clamp-1 text-[13px] leading-4 text-[var(--color-ink-secondary)]">
@@ -177,48 +174,42 @@ export function ExploreView({
   );
 
   return (
-    <div className="pb-20 md:pb-4">
-      <header
-        className="sticky top-0 z-10 flex h-[53px] items-center gap-3 border-b border-[var(--color-hairline)] px-4"
-        style={{ background: 'rgba(255, 255, 255, 0.88)', backdropFilter: 'blur(12px)' }}
-      >
-        <div className="relative flex h-10 flex-1 items-center rounded-full border border-transparent bg-[var(--color-sunken)] focus-within:border-[var(--color-brand)] focus-within:bg-white">
-          <span className="pointer-events-none absolute left-3 text-[var(--color-ink-secondary)]">
-            <SearchIcon size={18} />
-          </span>
-          <input
-            type="search"
-            value={query}
-            onChange={(event) => setQuery(event.target.value)}
-            onKeyDown={(event) => {
-              if (event.key === 'Enter') {
-                event.preventDefault();
-                submitSearch();
-              }
-            }}
-            placeholder="Search Wren"
-            aria-label="Search Wren"
-            className="h-full w-full bg-transparent pl-10 pr-9 text-[15px] text-[var(--color-ink)] placeholder:text-[var(--color-ink-tertiary)] focus:outline-none"
-          />
-          {query ? (
-            <button
-              type="button"
-              onClick={() => setQuery('')}
-              aria-label="Clear search"
-              className="absolute right-2 grid size-7 place-items-center rounded-full text-[var(--color-ink-secondary)] transition-colors hover:bg-[var(--color-wash)] hover:text-[var(--color-ink)]"
-            >
-              <CloseIcon size={16} />
-            </button>
-          ) : null}
+    <div className="flex flex-col gap-3.5">
+      <div className="field-card overflow-hidden">
+        <div className="flex items-center gap-3 border-b border-hairline-soft px-4 py-3">
+          <div className="relative flex h-9 flex-1 items-center rounded-[10px] border border-hairline bg-desk focus-within:border-brand focus-within:bg-canvas focus-within:ring-2 focus-within:ring-brand-tint">
+            <span className="pointer-events-none absolute left-3 text-ink-tertiary">
+              <SearchIcon size={16} />
+            </span>
+            <input
+              type="search"
+              value={query}
+              onChange={(event) => setQuery(event.target.value)}
+              onKeyDown={(event) => {
+                if (event.key === 'Enter') {
+                  event.preventDefault();
+                  submitSearch();
+                }
+              }}
+              placeholder="Search Wren"
+              aria-label="Search Wren"
+              className="h-full w-full bg-transparent pl-9 pr-9 text-[14.5px] text-ink placeholder:text-ink-tertiary focus:outline-none"
+            />
+            {query ? (
+              <button
+                type="button"
+                onClick={() => setQuery('')}
+                aria-label="Clear search"
+                className="absolute right-1.5 grid size-6 place-items-center rounded-[6px] text-ink-secondary transition-colors hover:bg-sunken hover:text-ink"
+              >
+                <CloseIcon size={14} />
+              </button>
+            ) : null}
+          </div>
         </div>
-      </header>
 
-      <div
-        className="sticky z-10 border-b border-[var(--color-hairline)] bg-white"
-        style={{ top: 53 }}
-      >
         <div
-          className="flex gap-2 overflow-x-auto px-4 py-2"
+          className="flex gap-1.5 overflow-x-auto px-4 py-2.5"
           style={{ scrollSnapType: 'x proximity', scrollbarWidth: 'none' }}
           role="tablist"
           aria-label="Topics"
@@ -234,8 +225,8 @@ export function ExploreView({
             style={{ scrollSnapAlign: 'start' }}
             className={
               activeTopic === null
-                ? 'inline-flex min-h-[36px] shrink-0 items-center rounded-full bg-[var(--color-ink)] px-3.5 text-[13px] font-semibold text-white'
-                : 'inline-flex min-h-[36px] shrink-0 items-center rounded-full border border-[var(--color-hairline-strong)] px-3.5 text-[13px] font-medium text-[var(--color-ink)] transition-colors hover:bg-[var(--color-wash)]'
+                ? 'inline-flex h-8 shrink-0 items-center rounded-[9px] bg-brand-solid px-3 text-[13px] font-semibold text-white'
+                : 'inline-flex h-8 shrink-0 items-center rounded-[9px] border border-hairline bg-desk px-3 text-[13px] font-medium text-ink-secondary transition-colors hover:border-hairline-strong hover:text-ink'
             }
           >
             All
@@ -254,14 +245,11 @@ export function ExploreView({
                 onClick={() => selectTopic(topic.slug)}
                 onMouseEnter={() => prefetchExplore(topic.slug)}
                 onPointerDown={() => prefetchExplore(topic.slug)}
-                style={{
-                  scrollSnapAlign: 'start',
-                  ...(active ? { background: topic.accent, borderColor: topic.accent } : {}),
-                }}
+                style={{ scrollSnapAlign: 'start' }}
                 className={
                   active
-                    ? 'inline-flex min-h-[36px] shrink-0 items-center rounded-full px-3.5 text-[13px] font-semibold text-white'
-                    : 'inline-flex min-h-[36px] shrink-0 items-center rounded-full border border-[var(--color-hairline-strong)] px-3.5 text-[13px] font-medium text-[var(--color-ink)] transition-colors hover:bg-[var(--color-wash)]'
+                    ? 'inline-flex h-8 shrink-0 items-center rounded-[9px] bg-brand-solid px-3 text-[13px] font-semibold text-white'
+                    : 'inline-flex h-8 shrink-0 items-center rounded-[9px] border border-hairline bg-desk px-3 text-[13px] font-medium text-ink-secondary transition-colors hover:border-hairline-strong hover:text-ink'
                 }
               >
                 {topic.label}
@@ -272,38 +260,34 @@ export function ExploreView({
       </div>
 
       {loading ? (
-        <div className="space-y-3 px-4 py-6" aria-hidden="true">
-          <div className="h-3 w-28 rounded bg-[var(--color-sunken)]" />
-          <div className="h-4 w-3/4 rounded bg-[var(--color-soft)]" />
-          <div className="h-4 w-2/3 rounded bg-[var(--color-soft)]" />
+        <div className="field-card space-y-3 p-5" aria-hidden="true">
+          <div className="skeleton h-3.5 w-28" />
+          <div className="skeleton h-4 w-3/4" />
+          <div className="skeleton h-4 w-2/3" />
         </div>
       ) : error ? (
-        <p className="px-4 py-10 text-center text-[15px] text-[var(--color-ink-secondary)]">{error}</p>
+        <p className="field-card px-4 py-10 text-center text-[15px] text-ink-secondary">{error}</p>
       ) : activeTopic && activeMeta ? (
-        <div>
-          <div className="border-b border-[var(--color-hairline)] px-4 py-4">
+        <div className="flex flex-col gap-3.5">
+          <div className="field-card px-5 py-4">
             <div className="flex items-center gap-2">
               <span
-                className="h-2.5 w-2.5 rounded-full"
-                style={{ background: activeMeta.accent }}
+                className="size-2.5 rounded-full bg-brand"
                 aria-hidden="true"
               />
-              <h1
-                className="text-[20px] font-bold text-[var(--color-ink)]"
-                style={{ fontFamily: 'var(--font-display)' }}
-              >
+              <h1 className="font-display text-[20px] font-bold text-ink">
                 {activeMeta.label}
               </h1>
             </div>
-            <p className="mt-1 text-[14px] leading-5 text-[var(--color-ink-secondary)]">
+            <p className="mt-1 text-[14.5px] leading-5 text-ink-secondary">
               {activeMeta.description}
             </p>
-            <p className="mt-1 font-mono text-[11px] tabular-nums text-[var(--color-ink-tertiary)]">
+            <p className="mt-1.5 font-mono text-[11px] tabular-nums text-ink-tertiary">
               half-life {activeMeta.halfLifeHours}h · ranked live
             </p>
           </div>
           {topicLoading && !topicFeed.length ? (
-            <p className="px-4 py-10 text-center text-[14px] text-[var(--color-ink-secondary)]">
+            <p className="field-card px-4 py-10 text-center text-[14px] text-ink-secondary">
               Ranking this topic…
             </p>
           ) : topicFeed.length ? (
@@ -313,15 +297,15 @@ export function ExploreView({
               </div>
             ))
           ) : (
-            <div className="px-6 py-14 text-center">
-              <p className="text-[15px] font-semibold text-[var(--color-ink)]">Nothing here yet</p>
-              <p className="mt-1 text-[14px] text-[var(--color-ink-secondary)]">
+            <div className="field-card px-6 py-14 text-center">
+              <p className="font-display text-[16px] font-bold text-ink">Nothing here yet</p>
+              <p className="mt-1 text-[14px] text-ink-secondary">
                 No ranked posts in {activeMeta.label} right now.
               </p>
               <button
                 type="button"
                 onClick={() => selectTopic(null)}
-                className="mt-3 rounded-full border border-[var(--color-hairline-strong)] px-4 py-2 text-[14px] font-semibold text-[var(--color-ink)] hover:bg-[var(--color-wash)]"
+                className="mt-4 rounded-[9px] border border-hairline bg-desk px-4 py-2 text-[13.5px] font-semibold text-ink hover:border-hairline-strong hover:bg-sunken"
               >
                 Back to all trends
               </button>
@@ -329,29 +313,28 @@ export function ExploreView({
           )}
         </div>
       ) : (
-        <div>
-          <section className="border-b border-[var(--color-hairline)] px-2 py-2" aria-label="Trending now">
-            <h1
-              className="px-2 py-2 text-[20px] font-bold text-[var(--color-ink)]"
-              style={{ fontFamily: 'var(--font-display)' }}
-            >
+        <div className="flex flex-col gap-3.5">
+          <section className="field-card px-4 py-3.5" aria-label="Trending now">
+            <h1 className="px-2 pb-2 font-display text-[18px] font-bold text-ink">
               Trending now
             </h1>
             {trends.length ? (
-              trends.slice(0, 8).map((trend) => (
-                <TrendRow key={trend.topic + trend.hashtag} trend={trend} onOpen={() => openTrend(trend)} />
-              ))
+              <div className="divide-y divide-hairline-soft">
+                {trends.slice(0, 8).map((trend) => (
+                  <TrendRow key={trend.topic + trend.hashtag} trend={trend} onOpen={() => openTrend(trend)} />
+                ))}
+              </div>
             ) : (
-              <p className="px-2 py-6 text-[14px] text-[var(--color-ink-secondary)]">
+              <p className="px-2 py-6 text-[14px] text-ink-secondary">
                 No trends are moving right now.
               </p>
             )}
           </section>
 
-          <section aria-label="Breaking out">
-            <div className="flex items-baseline justify-between px-4 pb-1 pt-4">
-              <h2 className="text-[17px] font-bold text-[var(--color-ink)]">Breaking out</h2>
-              <span className="text-[13px] text-[var(--color-ink-secondary)]">
+          <section aria-label="Breaking out" className="flex flex-col gap-3.5">
+            <div className="flex items-baseline justify-between px-1 pt-1">
+              <h2 className="font-display text-[16px] font-bold text-ink">Breaking out</h2>
+              <span className="text-[13px] text-ink-tertiary">
                 Small accounts, real momentum
               </span>
             </div>
@@ -362,7 +345,7 @@ export function ExploreView({
                 </div>
               ))
             ) : (
-              <p className="px-4 py-8 text-[14px] text-[var(--color-ink-secondary)]">
+              <p className="field-card px-4 py-8 text-center text-[14px] text-ink-secondary">
                 Nothing is breaking out yet. Check back after the next ranking pass.
               </p>
             )}

@@ -95,20 +95,14 @@ export function BookmarksView({ currentUser, overrides, actions, onNavigate, onT
   const trimmedQuery = query.trim();
 
   return (
-    <div className="pb-20 md:pb-4">
-      <header
-        className="sticky top-0 z-10 flex h-[53px] items-center gap-3 border-b border-[var(--color-hairline)] px-4"
-        style={{ background: 'rgba(255, 255, 255, 0.88)', backdropFilter: 'blur(12px)' }}
-      >
-        <h1
-          className="shrink-0 text-[20px] font-bold text-[var(--color-ink)]"
-          style={{ fontFamily: 'var(--font-display)' }}
-        >
+    <div className="flex flex-col gap-3.5">
+      <header className="field-card flex items-center gap-3 px-5 py-3.5">
+        <h1 className="shrink-0 font-display text-[19px] font-bold text-ink">
           Bookmarks
         </h1>
-        <div className="relative flex h-9 min-w-0 flex-1 items-center rounded-full bg-[var(--color-sunken)] focus-within:border focus-within:border-[var(--color-brand)] focus-within:bg-white">
-          <span className="pointer-events-none absolute left-3 text-[var(--color-ink-secondary)]">
-            <SearchIcon size={16} />
+        <div className="relative flex h-9 min-w-0 flex-1 items-center rounded-[10px] border border-hairline bg-desk focus-within:border-brand focus-within:bg-canvas focus-within:ring-2 focus-within:ring-brand-tint">
+          <span className="pointer-events-none absolute left-3 text-ink-tertiary">
+            <SearchIcon size={15} />
           </span>
           <input
             type="search"
@@ -116,14 +110,14 @@ export function BookmarksView({ currentUser, overrides, actions, onNavigate, onT
             onChange={(event) => setQuery(event.target.value)}
             placeholder="Filter bookmarks"
             aria-label="Filter bookmarks"
-            className="h-full w-full bg-transparent pl-9 pr-8 text-[14px] text-[var(--color-ink)] placeholder:text-[var(--color-ink-tertiary)] focus:outline-none"
+            className="h-full w-full bg-transparent pl-9 pr-8 text-[14px] text-ink placeholder:text-ink-tertiary focus:outline-none"
           />
           {query ? (
             <button
               type="button"
               onClick={() => setQuery('')}
               aria-label="Clear filter"
-              className="absolute right-1.5 grid size-6 place-items-center rounded-full text-[var(--color-ink-secondary)] hover:bg-[var(--color-wash)] hover:text-[var(--color-ink)]"
+              className="absolute right-1.5 grid size-6 place-items-center rounded-[6px] text-ink-secondary hover:bg-sunken hover:text-ink"
             >
               <CloseIcon size={14} />
             </button>
@@ -132,22 +126,22 @@ export function BookmarksView({ currentUser, overrides, actions, onNavigate, onT
       </header>
 
       {loading ? (
-        <div className="space-y-2 px-4 py-6" aria-hidden="true">
-          <div className="h-3 w-28 rounded bg-[var(--color-sunken)]" />
-          <div className="h-4 w-3/4 rounded bg-[var(--color-soft)]" />
-          <div className="h-4 w-2/3 rounded bg-[var(--color-soft)]" />
+        <div className="field-card space-y-2.5 p-5" aria-hidden="true">
+          <div className="skeleton h-3.5 w-28" />
+          <div className="skeleton h-4 w-3/4" />
+          <div className="skeleton h-4 w-2/3" />
         </div>
       ) : error ? (
-        <p className="px-4 py-10 text-center text-[15px] text-[var(--color-ink-secondary)]">{error}</p>
+        <p className="field-card px-5 py-10 text-center text-[15px] text-ink-secondary">{error}</p>
       ) : !visible.length ? (
-        <div className="px-6 py-16 text-center">
-          <span className="mx-auto flex h-16 w-16 items-center justify-center rounded-full bg-[var(--color-soft)] text-[var(--color-ink-secondary)]">
-            <BookmarkIcon size={28} />
+        <div className="field-card px-6 py-16 text-center">
+          <span className="mx-auto flex size-14 items-center justify-center rounded-[14px] bg-desk text-ink-secondary">
+            <BookmarkIcon size={26} />
           </span>
-          <p className="mt-4 text-[15px] font-semibold text-[var(--color-ink)]">
+          <p className="mt-4 font-display text-[16px] font-bold text-ink">
             {trimmedQuery ? 'No saved posts match that filter' : 'Save posts for later'}
           </p>
-          <p className="mx-auto mt-1 max-w-[320px] text-[14px] leading-5 text-[var(--color-ink-secondary)]">
+          <p className="mx-auto mt-1 max-w-[320px] text-[14px] leading-5 text-ink-secondary">
             {trimmedQuery
               ? 'Try a different word or clear the filter.'
               : 'Tap the bookmark icon on any post to keep it here.'}
@@ -155,13 +149,13 @@ export function BookmarksView({ currentUser, overrides, actions, onNavigate, onT
           <button
             type="button"
             onClick={() => (trimmedQuery ? setQuery('') : onNavigate('/explore'))}
-            className="mt-4 min-h-[40px] rounded-full bg-[var(--color-brand-solid)] px-4 py-2 text-[14px] font-semibold text-white transition-colors hover:bg-[var(--color-brand-solid-hover)]"
+            className="mt-5 rounded-[9px] bg-brand-solid px-4 py-2 text-[14px] font-semibold text-white transition-colors hover:bg-brand-solid-hover"
           >
             {trimmedQuery ? 'Clear filter' : 'Explore posts'}
           </button>
         </div>
       ) : (
-        <div>
+        <div className="flex flex-col gap-3.5">
           {visible.map((post) => (
             <div key={post.id} data-feed-item="">
               <PostRow post={post} actions={cardActions} variant="bookmark" />

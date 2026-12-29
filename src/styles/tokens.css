@@ -1,162 +1,171 @@
 /* ============================================================================
-   Wren — design tokens
+   Wren — Studio Dispatch Design Tokens
    Light theme only. There is no dark theme and there never will be.
    Declared once in `@theme static` so every token becomes both a CSS custom
-   property on :root and a Tailwind utility (bg-wash, text-ink-secondary, …).
-   `static` forces emission of every variable, including ones only referenced
-   from inline styles.
+   property on :root and a Tailwind utility (bg-desk, bg-canvas, text-ink, …).
    ========================================================================= */
 
 @theme static {
   /* ---------- colour: surfaces ---------- */
-  --color-canvas: #ffffff; /* page, timeline, modals */
-  --color-wash: #f7f9fa; /* row hover, pressed-adjacent */
-  --color-sunken: #eff3f4; /* search field, inputs, disabled, media placeholder */
-  --color-soft: #f6f8fa; /* code blocks, skeletons */
-  --color-inverse: #0f1419; /* toast surface, inverse pill */
+  --color-desk: #f2f3ef; /* mineral paper desk — primary app ground */
+  --color-canvas: #ffffff; /* field cards, masthead, modals */
+  --color-wash: #f6f7f4; /* gentle hover surface */
+  --color-sunken: #e9ece6; /* segmented tracks, search, chips, shortcuts */
+  --color-soft: #fafbf9; /* code blocks, inset surfaces, skeletons */
+  --color-inverse: #141718; /* toast surface, inverse badges */
 
   /* ---------- colour: ink ---------- */
-  --color-ink: #0f1419; /* 18.51:1 — post text, names, headings */
-  --color-ink-secondary: #536471; /* 6.12:1 — handles, meta, timestamps, icons */
-  --color-ink-tertiary: #5b6a75; /* >= 4.5:1 across canvas, wash, soft, and sunken */
-  --color-ink-faint: #8b98a5; /* 2.94:1 — DECORATIVE ONLY */
+  --color-ink: #141718; /* 17.9:1 on white — primary copy, names, headings */
+  --color-ink-secondary: #4b545c; /* 7.7:1 on white — handles, meta, icons */
+  --color-ink-tertiary: #606a73; /* >= 4.7:1 across canvas, desk, and sunken */
+  --color-ink-faint: #8b949c; /* DECORATIVE ONLY */
 
   /* ---------- colour: lines ---------- */
-  --color-hairline: #e7ecf0; /* every divider in the product */
-  --color-hairline-strong: #cfd9de; /* input borders, thread lines, media seams */
+  --color-hairline: #dfe3dc; /* card edges, masthead divider, quiet rules */
+  --color-hairline-soft: #ecefe9; /* internal card header/footer hairlines */
+  --color-hairline-strong: #c8cfc4; /* input borders, active outlines, thread lines */
 
-  /* ---------- colour: brand ---------- */
-  --color-brand: #0f70f5; /* glyphs, links, logo */
-  --color-brand-ink: #0b5cd7; /* 5.96:1 — link text, active counters, active tab */
-  --color-brand-solid: #0b62db; /* 5.55:1 with white label — filled buttons */
-  --color-brand-solid-hover: #0a55c4;
-  --color-brand-tint: #e8f1fe;
-  --color-brand-tint-hover: #dceafe;
-  --color-brand-ring: #c9defb;
+  /* ---------- colour: brand (Verdigris Forest-Pine) ---------- */
+  --color-brand: #0e6b58; /* glyphs, active indicators, mark */
+  --color-brand-ink: #095243; /* 8.6:1 on white — links, active counters, labels */
+  --color-brand-solid: #0e6b58; /* 6.3:1 with white label — filled buttons */
+  --color-brand-solid-hover: #0a5848;
+  --color-brand-tint: #e5f3ee;
+  --color-brand-tint-hover: #d7ece5;
+  --color-brand-ring: #bcdfd4;
+
+  /* ---------- colour: ochre highlight ---------- */
+  --color-ochre: #a35e0b;
+  --color-ochre-ink: #884d07; /* 6.2:1 */
+  --color-ochre-tint: #fbf2e3;
 
   /* ---------- colour: actions ---------- */
-  --color-like: #f91880; /* glyph only */
-  --color-like-ink: #d11066; /* 5.28:1 — counter text when liked */
-  --color-like-tint: #fde9f2;
+  --color-like: #c82850; /* rose-crimson heart */
+  --color-like-ink: #ad1e42; /* 6.5:1 on white */
+  --color-like-tint: #fcebf0;
 
-  --color-repost: #009e6b;
-  --color-repost-ink: #007a54;
-  --color-repost-tint: #e2f8ef;
+  --color-repost: #0e7a56;
+  --color-repost-ink: #0a6144;
+  --color-repost-tint: #e5f5ee;
 
-  --color-quote: #c07608;
-  --color-quote-ink: #9a5b00;
-  --color-quote-tint: #fdf2e2;
+  --color-quote: #a35e0b;
+  --color-quote-ink: #884d07;
+  --color-quote-tint: #fbf2e3;
 
-  --color-danger: #f4212e;
-  --color-danger-ink: #c31c26;
-  --color-danger-tint: #feecee;
+  --color-danger: #c93038;
+  --color-danger-ink: #a8222a;
+  --color-danger-tint: #fdecee;
 
-  --color-success: #009e6b;
-  --color-success-ink: #007a54;
-  --color-warning: #c07608;
-  --color-warning-ink: #9a5b00;
+  --color-success: #0e7a56;
+  --color-success-ink: #0a6144;
+  --color-warning: #a35e0b;
+  --color-warning-ink: #884d07;
 
   /* ---------- colour: badges ---------- */
-  --color-verified: #0f70f5; /* one blue, everywhere */
-  --color-verified-gold: #c08a12; /* 3.05:1 — antique gold survives white */
+  --color-verified: #0e6b58;
+  --color-verified-gold: #a35e0b;
 
   /* ---------- colour: community note ---------- */
-  --color-note: #e8f0f7;
-  --color-note-border: #c9dbea;
-  --color-note-ink: #173b55; /* 10.17:1 */
-  --color-note-body: #44647c; /* 5.43:1 */
+  --color-note: #eef4f2;
+  --color-note-border: #cfe0da;
+  --color-note-ink: #123c33;
+  --color-note-body: #3c5f57;
 
   /* ---------- colour: poll ---------- */
-  --color-poll-track: #edf1f5;
-  --color-poll-fill: #c7dffd;
+  --color-poll-track: #f2f3ef;
+  --color-poll-fill: #d9ede6;
 
   /* ---------- colour: states ---------- */
-  --color-disabled-bg: #eff3f4;
-  --color-disabled-ink: #5f6e7a; /* 4.70:1 */
-  --color-scrim: rgb(15 20 25 / 0.42);
+  --color-disabled-bg: #e9ece6;
+  --color-disabled-ink: #5d6770; /* 4.8:1 */
+  --color-scrim: rgb(20 23 24 / 0.4);
 
   /* ---------- colour: browser ---------- */
-  --color-scrollbar: #c7d2da;
-  --color-scrollbar-hover: #a9b7c1;
-  --color-selection: #d8e7fe;
-  --color-caret: #0f70f5;
+  --color-scrollbar: #c4cbc1;
+  --color-scrollbar-hover: #a5afa2;
+  --color-selection: #d4ebe3;
+  --color-caret: #0e6b58;
 
   /* ---------- colour: code ---------- */
-  --color-code-bg: #f6f8fa;
-  --color-code-border: #e7ecf0;
+  --color-code-bg: #fafbf9;
+  --color-code-border: #dfe3dc;
 
   /* ---------- type: families ---------- */
   --font-sans:
-    "Inter", "Inter Fallback", ui-sans-serif, system-ui, -apple-system,
+    "Source Sans 3", ui-sans-serif, system-ui, -apple-system,
     "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
   --font-display:
-    "Instrument Sans", "Inter", ui-sans-serif, system-ui, sans-serif;
+    "Schibsted Grotesk", ui-sans-serif, system-ui, -apple-system, sans-serif;
   --font-mono:
     "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
 
   /* ---------- type: scale ---------- */
   --text-2xs: 0.75rem;
   --text-2xs--line-height: 1rem;
-  --text-2xs--letter-spacing: 0.006em;
+  --text-2xs--letter-spacing: 0.005em;
   --text-xs: 0.8125rem;
-  --text-xs--line-height: 1rem;
-  --text-xs--letter-spacing: 0.004em;
+  --text-xs--line-height: 1.0625rem;
+  --text-xs--letter-spacing: 0.002em;
   --text-sm: 0.875rem;
-  --text-sm--line-height: 1.125rem;
+  --text-sm--line-height: 1.25rem;
   --text-sm--letter-spacing: 0;
-  --text-base: 0.9375rem;
-  --text-base--line-height: 1.25rem;
+  --text-base: 0.96875rem;
+  --text-base--line-height: 1.45rem;
   --text-base--letter-spacing: -0.002em;
   --text-lg: 1.0625rem;
-  --text-lg--line-height: 1.375rem;
-  --text-lg--letter-spacing: -0.008em;
+  --text-lg--line-height: 1.5rem;
+  --text-lg--letter-spacing: -0.01em;
   --text-xl: 1.25rem;
-  --text-xl--line-height: 1.5rem;
-  --text-xl--letter-spacing: -0.014em;
+  --text-xl--line-height: 1.55rem;
+  --text-xl--letter-spacing: -0.018em;
   --text-2xl: 1.5rem;
-  --text-2xl--line-height: 1.75rem;
-  --text-2xl--letter-spacing: -0.02em;
+  --text-2xl--line-height: 1.8rem;
+  --text-2xl--letter-spacing: -0.025em;
   --text-3xl: 2rem;
   --text-3xl--line-height: 2.25rem;
-  --text-3xl--letter-spacing: -0.024em;
+  --text-3xl--letter-spacing: -0.03em;
 
-  --leading-body: 1.3333;
-  --leading-ui: 1.2857;
-  --leading-meta: 1.2308;
+  --leading-body: 1.54;
+  --leading-ui: 1.3;
+  --leading-meta: 1.25;
   --leading-prose: 1.6;
 
   /* ---------- space & radius ---------- */
   --spacing: 0.25rem;
-  --radius-xs: 4px;
+  --radius-xs: 5px;
   --radius-sm: 8px;
-  --radius-md: 12px;
-  --radius-lg: 16px;
-  --radius-xl: 20px;
-  --radius-2xl: 28px;
+  --radius-md: 10px;
+  --radius-lg: 14px;
+  --radius-xl: 16px;
+  --radius-2xl: 22px;
   --radius-pill: 9999px;
   --radius-circle: 50%;
 
-  /* ---------- elevation: floats only ---------- */
+  /* ---------- elevation ---------- */
+  --shadow-card:
+    0 1px 2px rgb(20 23 24 / 0.035), 0 4px 12px rgb(20 23 24 / 0.015);
+  --shadow-card-focus:
+    0 0 0 2px #e5f3ee, 0 2px 8px rgb(14 107 88 / 0.06);
   --shadow-popover:
-    0 0 0 1px rgb(15 20 25 / 0.05), 0 8px 24px rgb(15 20 25 / 0.1);
+    0 0 0 1px rgb(20 23 24 / 0.06), 0 8px 24px rgb(20 23 24 / 0.1);
   --shadow-hover-card:
-    0 0 0 1px rgb(15 20 25 / 0.04), 0 12px 32px rgb(15 20 25 / 0.14);
+    0 0 0 1px rgb(20 23 24 / 0.05), 0 12px 32px rgb(20 23 24 / 0.12);
   --shadow-modal:
-    0 1px 2px rgb(15 20 25 / 0.06), 0 12px 40px rgb(15 20 25 / 0.16);
-  --shadow-toast: 0 4px 16px rgb(15 20 25 / 0.14);
-  --shadow-pill: 0 2px 8px rgb(15 20 25 / 0.16);
+    0 1px 2px rgb(20 23 24 / 0.06), 0 16px 44px rgb(20 23 24 / 0.16);
+  --shadow-toast: 0 4px 16px rgb(20 23 24 / 0.14);
+  --shadow-pill: 0 2px 10px rgb(14 107 88 / 0.22);
 
   /* ---------- motion ---------- */
   --ease-out: cubic-bezier(0.2, 0.8, 0.2, 1);
   --ease-in-out: cubic-bezier(0.4, 0, 0.2, 1);
-  --ease-spring: cubic-bezier(0.34, 1.42, 0.44, 1);
-  --ease-spring-soft: cubic-bezier(0.22, 1.16, 0.36, 1);
+  --ease-expo: cubic-bezier(0.16, 1, 0.3, 1);
+  --ease-expo-soft: cubic-bezier(0.22, 1, 0.36, 1);
 
-  --animate-heart-pop: wren-heart-pop 320ms var(--ease-spring);
+  --animate-heart-pop: wren-heart-pop 320ms var(--ease-expo);
   --animate-heart-ring: wren-heart-ring 320ms var(--ease-out);
   --animate-heart-particle: wren-heart-particle 320ms var(--ease-out);
-  --animate-repost-spin: wren-repost-spin 320ms var(--ease-spring);
-  --animate-pill-in: wren-pill-in 320ms var(--ease-spring);
+  --animate-repost-spin: wren-repost-spin 320ms var(--ease-expo);
+  --animate-pill-in: wren-pill-in 300ms var(--ease-expo);
   --animate-toast-in: wren-toast-in 200ms var(--ease-out);
   --animate-pop-in: wren-pop-in 200ms var(--ease-out);
   --animate-fade-in: wren-fade-in 140ms var(--ease-out);
@@ -166,49 +175,40 @@
   --breakpoint-md: 48rem;
   --breakpoint-lg: 64rem;
   --breakpoint-xl: 80rem;
-  --container-feed: 600px;
+  --container-feed: 680px;
 }
 
 /* ---------------------------------------------------------------------------
-   Structural constants. These must not generate utilities.
+   Structural constants
    ------------------------------------------------------------------------ */
 :root {
-  /* durations */
   --dur-1: 90ms;
   --dur-2: 140ms;
   --dur-3: 200ms;
   --dur-4: 320ms;
   --dur-5: 480ms;
 
-  /* layers */
   --z-base: 0;
-  --z-sticky: 10;
-  --z-pill: 20;
+  --z-sticky: 20;
+  --z-pill: 25;
   --z-popover: 40;
   --z-modal: 60;
   --z-toast: 80;
 
-  /* shell geometry */
-  --shell-max: 1265px;
-  --rail-left: 275px;
-  --feed-width: 600px;
-  --rail-right: 350px;
-  --header-h: 53px;
+  --shell-max: 1280px;
+  --rail-left: 224px;
+  --feed-width: 680px;
+  --rail-right: 256px;
+  --header-h: 60px;
 
-  /* measure */
-  --measure: 65ch;
+  --measure: 64ch;
   --measure-timeline: 100%;
 
-  /* avatar geometry — feed size and profile size share one component */
-  --avatar-feed: 40px;
-  --avatar-profile: 96px;
+  --avatar-feed: 34px;
+  --avatar-profile: 88px;
 }
 
-/* ---------------------------------------------------------------------------
-   §10.1 Cross-spec token bridge.
-   Compatibility aliases for the UX spec. References only: no literals here.
-   Canonical names are used in all new code.
-   ------------------------------------------------------------------------ */
+/* Compatibility aliases */
 :root {
   --bg-canvas: var(--color-canvas);
   --bg-subtle: var(--color-wash);
@@ -242,56 +242,35 @@
   --green-ink: var(--color-repost-ink);
   --amber-500: var(--color-quote);
   --red-500: var(--color-danger);
+
+  --font-feature-ui: "cv05" 1;
+  --font-feature-mono: "zero" 1;
 }
 
 /* ---------------------------------------------------------------------------
-   Typography
-   Metric-matched fallback so the first paint of Inter does not shift.
-   ------------------------------------------------------------------------ */
-@font-face {
-  font-family: "Inter Fallback";
-  src: local("Helvetica Neue"), local("Helvetica"), local("Arial");
-  size-adjust: 107%;
-  ascent-override: 90%;
-  descent-override: 22%;
-  line-gap-override: 0%;
-}
-
-:root {
-  /* The one disambiguation set the product uses: l-with-tail, round quotes. */
-  --font-feature-ui: "cv05" 1, "ss03" 1;
-  --font-feature-mono: "zero" 1, "ss01" 1;
-}
-
-/* ---------------------------------------------------------------------------
-   Browser surfaces.
-   These are what make a light UI feel manufactured rather than assembled.
+   Browser surfaces
    ------------------------------------------------------------------------ */
 html {
   color-scheme: light;
   -webkit-text-size-adjust: 100%;
 }
 
-/* selection */
 ::selection {
   background: var(--color-selection);
   color: var(--color-ink);
 }
 
-/* caret */
 input,
 textarea,
 [contenteditable="true"] {
   caret-color: var(--color-caret);
 }
 
-/* placeholder */
 ::placeholder {
   color: var(--color-ink-tertiary);
   opacity: 1;
 }
 
-/* focus: never removed, only relocated */
 :focus {
   outline: none;
 }
@@ -301,7 +280,6 @@ textarea,
   border-radius: inherit;
 }
 
-/* filled buttons need a white halo so the ring never disappears into the fill */
 .btn--primary:focus-visible,
 .bg-brand-solid:focus-visible {
   outline: 2px solid var(--color-brand);
@@ -309,13 +287,11 @@ textarea,
   box-shadow: 0 0 0 2px var(--color-canvas);
 }
 
-/* on tinted or dark surfaces the ring switches to the darker brand ink */
 .on-tint :focus-visible,
 .toast :focus-visible {
   outline-color: var(--color-brand-ink);
 }
 
-/* scrollbars: thin, light, 10px, never a stripe */
 * {
   scrollbar-width: thin;
   scrollbar-color: var(--color-scrollbar) transparent;
@@ -341,18 +317,9 @@ textarea,
   background: transparent;
 }
 
-/* native controls follow the tokens */
 input:-webkit-autofill,
 input:-webkit-autofill:focus {
   -webkit-text-fill-color: var(--color-ink);
   box-shadow: inset 0 0 0 1000px var(--color-canvas);
   caret-color: var(--color-caret);
 }
-
-/* autofill on the sunken search field keeps its own ground */
-.search-field input:-webkit-autofill {
-  box-shadow: inset 0 0 0 1000px var(--color-sunken);
-}
-
-/* -webkit-font-smoothing: antialiased is deliberately NOT set: on a white
-   canvas it thins stems and makes 13–15px Inter look grey. */

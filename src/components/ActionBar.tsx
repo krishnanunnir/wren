@@ -4,7 +4,6 @@ import { createPortal } from 'react-dom';
 import type { Post } from '../../shared/types.ts';
 import {
   BookmarkIcon,
-  ChartIcon,
   CheckIcon,
   HeartIcon,
   QuoteIcon,
@@ -15,10 +14,10 @@ import {
 import { Odometer, usePrefersReducedMotion } from './Odometer';
 
 const BURST_ANGLES = [0, 60, 120, 180, 240, 300];
-const MENU_WIDTH = 240;
+const MENU_WIDTH = 220;
 
 const MENU_ITEM =
-  'flex w-full items-center gap-2.5 rounded-sm px-3 py-2.5 text-left font-sans text-base font-medium ' +
+  'flex w-full items-center gap-2.5 rounded-[8px] px-3 py-2 text-left font-sans text-[14px] font-medium ' +
   'text-ink hover:bg-wash focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand';
 
 const EXACT = new Intl.NumberFormat('en-US');
@@ -44,7 +43,6 @@ export interface ActionBarProps {
 
 export function ActionBar({
   post,
-  variant = 'timeline',
   onLike,
   onRepost,
   onQuote,
@@ -59,7 +57,7 @@ export function ActionBar({
   const [spinning, setSpinning] = useState(false);
   const [copied, setCopied] = useState(false);
 
-  const { likes, reposts, replies, views } = post.counts;
+  const { likes, reposts, replies } = post.counts;
   const { liked, reposted, bookmarked } = post.viewer;
 
   useEffect(() => {
@@ -92,7 +90,7 @@ export function ActionBar({
     stop(event);
     const rect = repostTriggerRef.current?.getBoundingClientRect();
     if (!rect) return;
-    const menuHeight = 100;
+    const menuHeight = 96;
     const bottomReserve = window.innerWidth < 768 ? 72 : 12;
     const maxBottom = window.innerHeight - bottomReserve;
     const top =
@@ -131,18 +129,16 @@ export function ActionBar({
       await navigator.clipboard.writeText(`${window.location.origin}/post/${post.id}`);
       setCopied(true);
     } catch {
-      // Clipboard blocked: the share handler still reports the post.
+      // Clipboard blocked
     }
     onShare?.(post);
   };
 
   return (
-    <footer
+    <div
       role="group"
       aria-label="Post actions"
-      className={`mt-3 -ml-1 flex w-full min-w-0 items-center justify-between gap-0.5 sm:-ml-2 sm:gap-1 ${
-        variant === 'detail' ? 'max-w-none' : 'max-w-[425px]'
-      }`}
+      className="flex shrink-0 items-center gap-1.5"
       onClick={stop}
       onPointerDown={stop}
     >
@@ -155,7 +151,7 @@ export function ActionBar({
           onReply?.(post);
         }}
       >
-        <ReplyIcon className="act__icon" size={20} />
+        <ReplyIcon className="act__icon" size={16} />
         {replies > 0 && (
           <span className="act__count">
             <Odometer value={replies} />
@@ -178,7 +174,7 @@ export function ActionBar({
           if (event.animationName === 'wren-repost-spin') setSpinning(false);
         }}
       >
-        <RepostIcon className="act__icon" size={20} filled={reposted} />
+        <RepostIcon className="act__icon" size={16} filled={reposted} />
         {reposts > 0 && (
           <span className="act__count">
             <Odometer value={reposts} />
@@ -198,7 +194,7 @@ export function ActionBar({
         }}
       >
         <span className="act__glyph">
-          <HeartIcon className="act__icon" size={20} filled={liked} />
+          <HeartIcon className="act__icon" size={16} filled={liked} />
           {bursting && (
             <>
               <span className="act__ring" aria-hidden="true" />
@@ -217,19 +213,6 @@ export function ActionBar({
         )}
       </button>
 
-      <span
-        className="act act--views cursor-default"
-        aria-label={`${EXACT.format(views)} views`}
-        title={`${EXACT.format(views)} views`}
-      >
-        <ChartIcon className="act__icon" size={20} />
-        {views > 0 && (
-          <span className="act__count">
-            <Odometer value={views} />
-          </span>
-        )}
-      </span>
-
       <button
         type="button"
         className="act act--bookmark"
@@ -241,7 +224,7 @@ export function ActionBar({
           onBookmark?.(post);
         }}
       >
-        <BookmarkIcon className="act__icon" size={20} filled={bookmarked} />
+        <BookmarkIcon className="act__icon" size={16} filled={bookmarked} />
       </button>
 
       <button
@@ -251,9 +234,9 @@ export function ActionBar({
         onClick={handleShare}
       >
         {copied ? (
-          <CheckIcon className="act__icon" size={20} />
+          <CheckIcon className="act__icon" size={16} />
         ) : (
-          <ShareIcon className="act__icon" size={20} />
+          <ShareIcon className="act__icon" size={16} />
         )}
       </button>
 
@@ -263,7 +246,7 @@ export function ActionBar({
             data-repost-menu=""
             role="menu"
             aria-label="Repost"
-            className="popover rounded-lg border border-hairline bg-canvas p-1 shadow-popover"
+            className="popover rounded-[12px] border border-hairline bg-canvas p-1.5 shadow-popover"
             style={{
               position: 'fixed',
               top: menuPosition.top,
@@ -273,16 +256,16 @@ export function ActionBar({
             }}
           >
             <button type="button" role="menuitem" className={MENU_ITEM} onClick={handleRepost}>
-              <RepostIcon size={18} />
+              <RepostIcon size={17} />
               {reposted ? 'Undo repost' : 'Repost'}
             </button>
             <button type="button" role="menuitem" className={MENU_ITEM} onClick={handleQuote}>
-              <QuoteIcon size={18} />
+              <QuoteIcon size={17} />
               Quote post
             </button>
           </div>,
           document.body,
         )}
-    </footer>
+    </div>
   );
 }

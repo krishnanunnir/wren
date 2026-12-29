@@ -1,41 +1,39 @@
 /* ============================================================================
-   Wren — global stylesheet
+   Wren — Studio Dispatch Global Stylesheet
    Light theme only. `color-scheme: light` is declared in tokens.css.
    There is no dark theme and no colour-scheme media query anywhere.
    ========================================================================= */
 
-/* Self-hosted variable fonts (Latin + Latin-Ext subsets only; skips 9 unused
-   Cyrillic/Greek/Vietnamese font files). font-display: swap, zero network deps. */
 @font-face {
-  font-family: "Inter";
+  font-family: "Source Sans 3";
   font-style: normal;
   font-display: swap;
-  font-weight: 100 900;
-  src: url("@fontsource-variable/inter/files/inter-latin-wght-normal.woff2") format("woff2-variations");
+  font-weight: 200 900;
+  src: url("@fontsource-variable/source-sans-3/files/source-sans-3-latin-wght-normal.woff2") format("woff2-variations");
   unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD;
 }
 @font-face {
-  font-family: "Inter";
+  font-family: "Source Sans 3";
   font-style: normal;
   font-display: swap;
-  font-weight: 100 900;
-  src: url("@fontsource-variable/inter/files/inter-latin-ext-wght-normal.woff2") format("woff2-variations");
-  unicode-range: U+0100-02BA, U+02BD-02C5, U+02C7-02CC, U+02CE-02D7, U+02DD-02FF, U+0304, U+0308, U+0329, U+1D00-1DBF, U+1E00-1E9F, U+1EF2-1EFF, U+2020, U+20A0-20AB, U+20AD-20C4, U+2113, U+2C60-2C7F, U+A720-A7FF;
+  font-weight: 200 900;
+  src: url("@fontsource-variable/source-sans-3/files/source-sans-3-latin-ext-wght-normal.woff2") format("woff2-variations");
+  unicode-range: U+0100-02BA, U+02BD-02C5, U+02C7-02CC, U+02CE-02D7, U+02DD-02FF, U+0304, U+0308, U+0329, U+1D00-1DBF, U+1E00-1E9F, U+1EF2-1EFF, U+2020, U+20A0-20AB, U+20AD-20C0, U+2113, U+2C60-2C7F, U+A720-A7FF;
 }
 @font-face {
-  font-family: "Instrument Sans";
+  font-family: "Schibsted Grotesk";
   font-style: normal;
   font-display: swap;
-  font-weight: 400 700;
-  src: url("@fontsource-variable/instrument-sans/files/instrument-sans-latin-wght-normal.woff2") format("woff2-variations");
+  font-weight: 400 900;
+  src: url("@fontsource-variable/schibsted-grotesk/files/schibsted-grotesk-latin-wght-normal.woff2") format("woff2-variations");
   unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD;
 }
 @font-face {
-  font-family: "Instrument Sans";
+  font-family: "Schibsted Grotesk";
   font-style: normal;
   font-display: swap;
-  font-weight: 400 700;
-  src: url("@fontsource-variable/instrument-sans/files/instrument-sans-latin-ext-wght-normal.woff2") format("woff2-variations");
+  font-weight: 400 900;
+  src: url("@fontsource-variable/schibsted-grotesk/files/schibsted-grotesk-latin-ext-wght-normal.woff2") format("woff2-variations");
   unicode-range: U+0100-02BA, U+02BD-02C5, U+02C7-02CC, U+02CE-02D7, U+02DD-02FF, U+0304, U+0308, U+0329, U+1D00-1DBF, U+1E00-1E9F, U+1EF2-1EFF, U+2020, U+20A0-20AB, U+20AD-20C0, U+2113, U+2C60-2C7F, U+A720-A7FF;
 }
 @font-face {
@@ -61,7 +59,7 @@
   }
 
   html {
-    background: var(--color-canvas);
+    background: var(--color-desk);
     color: var(--color-ink);
     -webkit-text-size-adjust: 100%;
     -webkit-tap-highlight-color: transparent;
@@ -71,18 +69,15 @@
   body {
     margin: 0;
     min-height: 100dvh;
-    background: var(--color-canvas);
+    background: var(--color-desk);
     color: var(--color-ink);
     font-family: var(--font-sans);
     font-size: var(--text-base);
     line-height: var(--leading-body);
     font-weight: 400;
-    /* l with tail, round quotes */
-    font-feature-settings: var(--font-feature-ui);
     font-optical-sizing: auto;
     font-synthesis: none;
     text-rendering: optimizeLegibility;
-    -webkit-font-smoothing: auto;
   }
 
   #root {
@@ -103,24 +98,19 @@
   }
 
   h1 {
-    font-size: var(--text-3xl);
-    line-height: 2.25rem;
-    letter-spacing: -0.024em;
+    font-size: var(--text-2xl);
+    line-height: 1.8rem;
+    letter-spacing: -0.025em;
   }
   h2 {
-    font-size: var(--text-2xl);
-    line-height: 1.75rem;
-    letter-spacing: -0.02em;
+    font-size: var(--text-xl);
+    line-height: 1.55rem;
+    letter-spacing: -0.018em;
   }
   h3 {
-    font-size: var(--text-xl);
-    line-height: 1.5rem;
-    letter-spacing: -0.014em;
-  }
-  h4 {
     font-size: var(--text-lg);
-    line-height: 1.375rem;
-    letter-spacing: -0.008em;
+    line-height: 1.4rem;
+    letter-spacing: -0.012em;
   }
 
   p {
@@ -168,7 +158,6 @@
     margin: 0;
   }
 
-  /* every text input sits on the sunken ground and rings cobalt on focus */
   input,
   textarea,
   select {
@@ -185,14 +174,32 @@
 }
 
 /* ---------------------------------------------------------------------------
-   Primitives
+   Studio Dispatch Primitives
    ------------------------------------------------------------------------ */
 @layer components {
-  /* Data, not decoration: counters, timestamps, poll counts, the char ring. */
   .num {
     font-variant-numeric: tabular-nums;
     font-feature-settings: "tnum" 1;
     font-variant-ligatures: none;
+  }
+
+  .field-card {
+    background: var(--color-canvas);
+    border: 1px solid var(--color-hairline);
+    border-radius: 15px;
+    box-shadow: var(--shadow-card);
+    transition:
+      border-color var(--dur-2) var(--ease-out),
+      box-shadow var(--dur-2) var(--ease-out);
+  }
+
+  .field-card--interactive:hover {
+    border-color: var(--color-hairline-strong);
+  }
+
+  .field-card--focused {
+    border-color: var(--color-brand-ring);
+    box-shadow: var(--shadow-card-focus);
   }
 
   .hairline-b {
@@ -210,26 +217,26 @@
     max-width: var(--measure);
   }
 
-  /* Skip off-screen style/layout/paint for long timelines while preserving scroll height. */
   [data-feed-item] {
     content-visibility: auto;
     contain-intrinsic-size: auto 220px;
   }
 
-  /* ---------- action cluster (§9.2) ---------- */
+  /* ---------- tactile reaction pill-chip rail ---------- */
   .act {
     display: inline-flex;
     align-items: center;
-    gap: 4px;
+    justify-content: center;
+    gap: 5px;
     min-width: 0;
-    height: 34px;
-    padding-inline: 8px;
-    border: 0;
-    background: transparent;
-    border-radius: var(--radius-pill);
+    height: 31px;
+    padding-inline: 9px;
+    border: 1px solid transparent;
+    background: var(--color-desk);
+    border-radius: var(--radius-sm);
     color: var(--color-ink-secondary);
-    font-family: var(--font-sans);
-    font-size: 0.8125rem;
+    font-family: var(--font-mono);
+    font-size: 0.75rem;
     font-weight: 500;
     line-height: 1;
     font-variant-numeric: tabular-nums;
@@ -237,34 +244,31 @@
     transition:
       color var(--dur-2) var(--ease-out),
       background-color var(--dur-2) var(--ease-out),
+      border-color var(--dur-2) var(--ease-out),
       transform var(--dur-1) var(--ease-out);
   }
   @media (max-width: 480px) {
     .act {
-      gap: 2px;
-      padding-inline: 4px;
-      font-size: 0.75rem;
+      gap: 4px;
+      padding-inline: 7px;
+      height: 32px;
+      font-size: 0.72rem;
     }
     .act__icon,
     .act__glyph {
-      width: 18px;
-      height: 18px;
-    }
-    .act__count {
-      min-width: 0;
+      width: 15px;
+      height: 15px;
     }
   }
   .act:hover {
-    background: color-mix(in oklab, var(--act-hue, var(--color-brand)) 10%, transparent);
+    background: color-mix(in oklab, var(--act-hue, var(--color-brand)) 11%, var(--color-desk));
+    color: var(--act-ink, var(--color-brand-ink));
   }
   .act:hover .act__icon {
     color: var(--act-hue, var(--color-brand));
   }
-  .act:hover .act__count {
-    color: var(--act-ink, var(--color-brand-ink));
-  }
   .act:active {
-    transform: scale(0.97);
+    transform: scale(0.96);
   }
 
   .act--reply {
@@ -288,26 +292,30 @@
     --act-ink: var(--color-brand-ink);
   }
   .act--views {
-    --act-hue: var(--color-brand);
-    --act-ink: var(--color-brand-ink);
+    background: transparent;
+    padding-inline: 6px;
+    color: var(--color-ink-tertiary);
+  }
+  .act--views:hover {
+    background: transparent;
+    color: var(--color-ink-tertiary);
   }
 
   .act__count {
-    min-width: 2ch;
+    min-width: 1ch;
     text-align: left;
   }
 
-  /* the glyph stack: icon + burst ring + six particles */
   .act__glyph {
     position: relative;
     display: inline-grid;
     place-items: center;
-    width: 20px;
-    height: 20px;
+    width: 16px;
+    height: 16px;
   }
   .act__icon {
-    width: 20px;
-    height: 20px;
+    width: 16px;
+    height: 16px;
     transition: color var(--dur-2) var(--ease-out);
   }
   .act__ring,
@@ -333,24 +341,32 @@
     opacity: 0;
   }
 
+  .act--like[data-active="true"] {
+    background: var(--color-like-tint);
+    color: var(--color-like-ink);
+    font-weight: 600;
+  }
   .act--like[data-active="true"] .act__icon {
     color: var(--color-like);
   }
-  .act--like[data-active="true"] .act__count {
-    color: var(--color-like-ink);
+  .act--repost[data-active="true"] {
+    background: var(--color-repost-tint);
+    color: var(--color-repost-ink);
+    font-weight: 600;
   }
   .act--repost[data-active="true"] .act__icon {
     color: var(--color-repost);
   }
-  .act--repost[data-active="true"] .act__count {
-    color: var(--color-repost-ink);
+  .act--bookmark[data-active="true"] {
+    background: var(--color-brand-tint);
+    color: var(--color-brand-ink);
   }
   .act--bookmark[data-active="true"] .act__icon {
     color: var(--color-brand);
   }
 
   .act--like.is-bursting .act__icon {
-    animation: wren-heart-pop var(--dur-4) var(--ease-spring);
+    animation: wren-heart-pop var(--dur-4) var(--ease-expo);
   }
   .act--like.is-bursting .act__ring {
     animation: wren-heart-ring var(--dur-4) var(--ease-out) forwards;
@@ -358,14 +374,13 @@
   .act--like.is-bursting .act__burst i {
     animation: wren-heart-particle var(--dur-4) var(--ease-out) forwards;
   }
-
   .act--repost.is-spinning .act__icon {
-    animation: wren-repost-spin var(--dur-4) var(--ease-spring);
+    animation: wren-repost-spin var(--dur-4) var(--ease-expo);
   }
 
-  /* ---------- odometer (§7.4) ---------- */
+  /* ---------- odometer ---------- */
   .odo {
-    --odo-h: 16px;
+    --odo-h: 15px;
     display: inline-flex;
     align-items: flex-start;
     height: var(--odo-h);
@@ -394,7 +409,7 @@
     display: flex;
     flex-direction: column;
     transform: translateY(calc(var(--d, 0) * var(--odo-h) * -1));
-    transition: transform var(--dur-4) var(--ease-spring);
+    transition: transform var(--dur-4) var(--ease-expo);
     will-change: transform;
   }
   .odo-track > span {
@@ -404,12 +419,13 @@
     text-align: center;
   }
 
-  /* ---------- poll (§7.6) ---------- */
+  /* ---------- poll ---------- */
   .poll {
     margin-top: 12px;
     padding: 12px;
     border: 1px solid var(--color-hairline);
-    border-radius: var(--radius-lg);
+    border-radius: 12px;
+    background: var(--color-soft);
   }
   .poll__option {
     position: relative;
@@ -418,24 +434,29 @@
     align-items: center;
     justify-content: space-between;
     gap: 8px;
-    min-height: 40px;
+    min-height: 38px;
     padding: 8px 12px;
     overflow: hidden;
-    border: 0;
-    border-radius: var(--radius-sm);
-    background: var(--color-poll-track);
+    border: 1px solid var(--color-hairline);
+    border-radius: 9px;
+    background: var(--color-canvas);
     font-family: var(--font-sans);
     font-size: 0.9375rem;
     line-height: 1.25;
     text-align: left;
     color: var(--color-ink);
     cursor: pointer;
+    transition: border-color var(--dur-2) var(--ease-out), background-color var(--dur-2) var(--ease-out);
   }
   .poll__option + .poll__option {
-    margin-top: 4px;
+    margin-top: 6px;
   }
   .poll__option:hover {
+    border-color: var(--color-brand-ring);
     background: var(--color-brand-tint);
+  }
+  .poll__option[data-leading="true"] {
+    border-color: var(--color-brand-ring);
   }
   .poll__bar {
     position: absolute;
@@ -446,7 +467,7 @@
     z-index: 0;
     transform-origin: left center;
     transform: scaleX(0);
-    transition: transform var(--dur-5) var(--ease-spring-soft);
+    transition: transform var(--dur-5) var(--ease-expo-soft);
     transition-delay: calc(var(--i, 0) * 40ms);
   }
   .poll[data-revealed="true"] .poll__bar {
@@ -458,47 +479,24 @@
     z-index: 1;
   }
   .poll__pct {
+    font-family: var(--font-mono);
+    font-size: 0.78rem;
     font-variant-numeric: tabular-nums;
-    color: var(--color-ink-secondary);
-    font-weight: 500;
+    color: var(--color-brand-ink);
+    font-weight: 600;
   }
   .poll__option[data-leading="true"] .poll__label {
-    font-weight: 700;
+    font-weight: 600;
   }
   .poll__meta {
     margin-top: 8px;
-    font-size: 0.8125rem;
+    font-family: var(--font-mono);
+    font-size: 0.75rem;
     color: var(--color-ink-tertiary);
     font-variant-numeric: tabular-nums;
   }
 
-  /* ---------- floating surfaces (§7.5, §7.7) ---------- */
-  .new-posts {
-    position: sticky;
-    top: calc(var(--header-h) + 8px);
-    z-index: var(--z-pill);
-    justify-self: center;
-    display: inline-flex;
-    align-items: center;
-    gap: 6px;
-    height: 32px;
-    padding-inline: 14px;
-    border: 0;
-    border-radius: var(--radius-pill);
-    background: var(--color-brand-solid);
-    color: #ffffff;
-    font-family: var(--font-sans);
-    font-size: 0.875rem;
-    font-weight: 600;
-    line-height: 1;
-    box-shadow: var(--shadow-pill);
-    animation: wren-pill-in var(--dur-4) var(--ease-spring) both;
-    cursor: pointer;
-  }
-  .new-posts:hover {
-    background: var(--color-brand-solid-hover);
-  }
-
+  /* ---------- floating surfaces ---------- */
   .toast {
     display: flex;
     align-items: center;
@@ -509,7 +507,7 @@
     background: var(--color-inverse);
     color: #ffffff;
     font-size: 0.875rem;
-    line-height: 1.125rem;
+    line-height: 1.2rem;
     box-shadow: var(--shadow-toast);
     animation: wren-toast-in var(--dur-3) var(--ease-out) both;
   }
@@ -536,20 +534,20 @@
     border-radius: var(--radius-sm);
   }
 
-  /* ---------- media grid (§5.4) ---------- */
+  /* ---------- media grid ---------- */
   .media {
     margin-top: 12px;
     display: grid;
     gap: 2px;
     overflow: hidden;
     border: 1px solid var(--color-hairline);
-    border-radius: var(--radius-lg);
+    border-radius: 12px;
     background: var(--color-sunken);
   }
   .media--1 {
     grid-template-columns: 1fr;
     aspect-ratio: 16 / 9;
-    max-height: 510px;
+    max-height: 480px;
   }
   .media--2 {
     grid-template-columns: 1fr 1fr;
@@ -560,7 +558,7 @@
     grid-template-columns: 2fr 1fr;
     grid-template-rows: 1fr 1fr;
     aspect-ratio: 4 / 3;
-    max-height: 510px;
+    max-height: 480px;
   }
   .media--3 > :first-child {
     grid-row: span 2;
@@ -569,7 +567,7 @@
     grid-template-columns: 1fr 1fr;
     grid-template-rows: 1fr 1fr;
     aspect-ratio: 1 / 1;
-    max-height: 510px;
+    max-height: 480px;
   }
   .media__tile {
     position: relative;
@@ -599,36 +597,35 @@
     top: 8px;
     padding: 2px 6px;
     border-radius: var(--radius-xs);
-    background: rgb(15 20 25 / 0.72);
+    background: rgb(20 23 24 / 0.72);
     color: #ffffff;
     font-size: 0.75rem;
     font-weight: 600;
     line-height: 1.33;
-    letter-spacing: 0;
     pointer-events: none;
   }
 
-  /* ---------- code card (§5.8) ---------- */
+  /* ---------- code card ---------- */
   .code-card {
     margin-top: 12px;
     border: 1px solid var(--color-code-border);
-    border-radius: var(--radius-md);
+    border-radius: 10px;
     background: var(--color-code-bg);
     overflow: hidden;
   }
 
   /* ---------- community note ---------- */
   .note {
-    margin-top: 8px;
+    margin-top: 10px;
     padding: 12px 14px;
     background: var(--color-note);
     border: 1px solid var(--color-note-border);
-    border-radius: var(--radius-lg);
+    border-radius: 12px;
   }
 
   /* ---------- link preview ---------- */
   .link-card:hover {
-    background: rgb(15 20 25 / 0.03);
+    background: var(--color-wash);
   }
 }
 
@@ -636,143 +633,71 @@
    Keyframes
    ------------------------------------------------------------------------ */
 @keyframes wren-heart-pop {
-  0% {
-    transform: scale(1);
-  }
-  30% {
-    transform: scale(0.82);
-  }
-  65% {
-    transform: scale(1.16);
-  }
-  100% {
-    transform: scale(1);
-  }
+  0% { transform: scale(1); }
+  30% { transform: scale(0.82); }
+  65% { transform: scale(1.16); }
+  100% { transform: scale(1); }
 }
 
 @keyframes wren-heart-ring {
-  0% {
-    opacity: 0.55;
-    transform: scale(0.45);
-  }
-  100% {
-    opacity: 0;
-    transform: scale(1.9);
-  }
+  0% { opacity: 0.55; transform: scale(0.45); }
+  100% { opacity: 0; transform: scale(1.9); }
 }
 
 @keyframes wren-heart-particle {
-  0% {
-    opacity: 1;
-    transform: rotate(var(--a)) translateY(-3px) scale(1);
-  }
-  100% {
-    opacity: 0;
-    transform: rotate(var(--a)) translateY(-14px) scale(0.3);
-  }
+  0% { opacity: 1; transform: rotate(var(--a)) translateY(-3px) scale(1); }
+  100% { opacity: 0; transform: rotate(var(--a)) translateY(-14px) scale(0.3); }
 }
 
 @keyframes wren-repost-spin {
-  from {
-    transform: rotate(0deg);
-  }
-  to {
-    transform: rotate(180deg);
-  }
+  from { transform: rotate(0deg); }
+  to { transform: rotate(180deg); }
 }
 
 @keyframes wren-pill-in {
-  0% {
-    opacity: 0;
-    transform: translateY(-10px) scale(0.94);
-  }
-  55% {
-    opacity: 1;
-  }
-  100% {
-    opacity: 1;
-    transform: translateY(0) scale(1);
-  }
+  0% { opacity: 0; transform: translateY(-8px) scale(0.95); }
+  55% { opacity: 1; }
+  100% { opacity: 1; transform: translateY(0) scale(1); }
 }
 
 @keyframes wren-toast-in {
-  from {
-    opacity: 0;
-    transform: translateY(8px) scale(0.98);
-  }
-  to {
-    opacity: 1;
-    transform: translateY(0) scale(1);
-  }
+  from { opacity: 0; transform: translateY(8px) scale(0.98); }
+  to { opacity: 1; transform: translateY(0) scale(1); }
 }
 
 @keyframes wren-fade-in {
-  from {
-    opacity: 0;
-  }
-  to {
-    opacity: 1;
-  }
+  from { opacity: 0; }
+  to { opacity: 1; }
 }
 
 @keyframes wren-pop-in {
-  from {
-    opacity: 0;
-    transform: translateY(4px) scale(0.98);
-  }
-  to {
-    opacity: 1;
-    transform: translateY(0) scale(1);
-  }
+  from { opacity: 0; transform: translateY(4px) scale(0.98); }
+  to { opacity: 1; transform: translateY(0) scale(1); }
 }
 
 @keyframes wren-shimmer {
-  from {
-    background-position: 200% 0;
-  }
-  to {
-    background-position: -200% 0;
-  }
+  from { background-position: 200% 0; }
+  to { background-position: -200% 0; }
 }
 
-/* ---------------------------------------------------------------------------
-   Coarse pointers: the 34px pill grows to a 44px target.
-   ------------------------------------------------------------------------ */
 @media (pointer: coarse) {
   .act {
-    min-height: 44px;
+    min-height: 40px;
   }
 }
 
-/* ---------------------------------------------------------------------------
-   Reduced motion: one global block, plus the two places where a transform
-   *is* the information. The meaning of every animation survives without it.
-   ------------------------------------------------------------------------ */
 @media (prefers-reduced-motion: reduce) {
   *,
   *::before,
   *::after {
     animation-duration: 1ms !important;
-    animation-iteration-count: 1 !important;
+    animation-iteration-count: 1ms !important;
     transition-duration: 1ms !important;
     scroll-behavior: auto !important;
   }
 
-  .odo-track {
-    transition: none;
-  }
-
-  .act__burst,
-  .act__ring {
-    display: none;
-  }
-
-  .poll__bar {
-    transition: none;
-  }
-
-  .media__tile:hover > svg,
-  .media__tile:hover > img {
-    transform: none;
-  }
+  .odo-track { transition: none; }
+  .act__burst, .act__ring { display: none; }
+  .poll__bar { transition: none; }
+  .media__tile:hover > svg, .media__tile:hover > img { transform: none; }
 }

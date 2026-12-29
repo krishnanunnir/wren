@@ -82,7 +82,7 @@ if (hasDist && existsSync(assetsDir)) {
     // Preload critical Latin variable fonts immediately on HTML parse + HTTP Link header.
     if (
       ext === '.woff2' &&
-      (name.startsWith('inter-latin-wght') || name.startsWith('instrument-sans-latin-wght'))
+      (name.startsWith('source-sans-3-latin-wght') || name.startsWith('schibsted-grotesk-latin-wght'))
     ) {
       preloadLinks.push(
         `<link rel="preload" href="/assets/${name}" as="font" type="font/woff2" crossorigin />`,
@@ -183,14 +183,14 @@ app.get('/privacy', (c) => {
     body {
       margin: 0;
       min-height: 100dvh;
-      background: #ffffff;
-      color: #0f1419;
-      font-family: "Inter", ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
-      font-size: 15px;
+      background: #f2f3ef;
+      color: #141718;
+      font-family: "Source Sans 3", ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+      font-size: 16px;
       line-height: 1.6;
     }
     main {
-      max-width: 600px;
+      max-width: 620px;
       margin: 0 auto;
       padding: 40px 20px 64px;
     }
@@ -198,28 +198,29 @@ app.get('/privacy', (c) => {
       display: inline-flex;
       align-items: center;
       gap: 10px;
-      color: #0f1419;
+      color: #141718;
       text-decoration: none;
-      font-weight: 700;
-      font-size: 22px;
+      font-weight: 800;
+      font-size: 21px;
       letter-spacing: -0.03em;
     }
     .card {
       margin-top: 24px;
-      border: 1px solid #e7ecf0;
-      border-radius: 16px;
+      border: 1px solid #dfe3dc;
+      border-radius: 15px;
       padding: 28px;
       background: #ffffff;
+      box-shadow: 0 1px 2px rgb(20 23 24 / 0.035), 0 4px 12px rgb(20 23 24 / 0.015);
     }
     h1 {
       margin: 0 0 12px;
       font-size: 24px;
       line-height: 1.25;
-      letter-spacing: -0.02em;
+      letter-spacing: -0.025em;
     }
-    p { margin: 0 0 14px; color: #536471; }
+    p { margin: 0 0 14px; color: #4b545c; }
     p:last-child { margin-bottom: 0; }
-    a { color: #0b5cd7; text-decoration: none; }
+    a { color: #095243; text-decoration: none; }
     a:hover { text-decoration: underline; }
     .back {
       display: inline-flex;
@@ -235,7 +236,8 @@ app.get('/privacy', (c) => {
   <main>
     <a class="brand" href="/">
       <svg width="28" height="28" viewBox="0 0 32 32" fill="none" aria-hidden="true">
-        <path d="M4.5 7.5L10.5 24.5L16 12.5L21.5 24.5L27.5 7.5" stroke="#0f70f5" stroke-width="3.6" stroke-linecap="round" stroke-linejoin="round"/>
+        <rect width="32" height="32" rx="8" fill="#0e6b58"/>
+        <path d="M7.5 10.5L12 22.5L16 12.5L20 22.5L24.5 10.5" stroke="#ffffff" stroke-width="3.2" stroke-linecap="round" stroke-linejoin="round"/>
       </svg>
       <span>Wren</span>
     </a>

@@ -291,180 +291,168 @@ export function ProfileView({
   meta.push({ key: 'joined', icon: <CalendarIcon size={16} />, label: joinedLabel(user.joinedAt) });
 
   return (
-    <div className="pb-24 md:pb-6">
-      <header
-        className="sticky top-0 z-10 flex h-[53px] items-center gap-6 border-b border-[var(--color-hairline)] px-4"
-        style={{ background: 'rgba(255, 255, 255, 0.88)', backdropFilter: 'blur(12px)' }}
-      >
-        <button
-          type="button"
-          onClick={onBack}
-          aria-label="Back"
-          className="-ml-2 flex h-10 w-10 items-center justify-center rounded-full text-[var(--color-ink)] transition-colors hover:bg-[var(--color-wash)]"
-        >
-          <BackIcon size={20} />
-        </button>
-        <div className="min-w-0">
-          <h1
-            className="truncate text-[20px] font-bold leading-6 text-[var(--color-ink)]"
-            style={{ fontFamily: 'var(--font-display)' }}
+    <div className="flex flex-col gap-3.5">
+      <div className="field-card overflow-hidden">
+        <header className="flex items-center gap-3 border-b border-hairline-soft px-4 py-3">
+          <button
+            type="button"
+            onClick={onBack}
+            aria-label="Back"
+            className="flex size-9 items-center justify-center rounded-[9px] text-ink transition-colors hover:bg-desk"
           >
-            {user.displayName}
-          </h1>
-          <p className="text-[13px] leading-4 tabular-nums text-[var(--color-ink-secondary)]">
-            {formatCompact(user.postsCount)} {user.postsCount === 1 ? 'post' : 'posts'}
-          </p>
-        </div>
-      </header>
+            <BackIcon size={19} />
+          </button>
+          <div className="min-w-0">
+            <h1 className="truncate font-display text-[18px] font-bold leading-5 text-ink">
+              {user.displayName}
+            </h1>
+            <p className="font-mono text-[11.5px] leading-4 tabular-nums text-ink-tertiary">
+              {formatCompact(user.postsCount)} {user.postsCount === 1 ? 'post' : 'posts'}
+            </p>
+          </div>
+        </header>
 
-      <div
-        style={{ background: user.bannerColor, height: 200 }}
-        className="border-b border-[var(--color-hairline)]"
-        aria-hidden="true"
-      />
+        <div
+          style={{ background: user.bannerColor, height: 156 }}
+          className="border-b border-hairline-soft"
+          aria-hidden="true"
+        />
 
-      <div className="px-4">
-        <div className="flex items-end justify-between">
-          <div
-            className="rounded-full ring-4 ring-white"
-            style={{ marginTop: -48, width: 96, height: 96 }}
-          >
-            <Avatar
-              seed={user.avatarSeed}
-              color={user.avatarColor}
-              avatarUrl={user.avatarUrl}
-              displayName={user.displayName}
-              size={96}
-            />
-          </div>
-          <div className="flex items-center gap-2 py-2">
-            {isMe ? (
-              <button
-                type="button"
-                onClick={() => setEditOpen(true)}
-                className="min-h-[36px] rounded-full border border-[var(--color-hairline-strong)] px-4 py-1.5 text-[14px] font-semibold text-[var(--color-ink)] transition-colors hover:bg-[var(--color-wash)]"
-              >
-                Edit profile
-              </button>
-            ) : (
-              <button
-                type="button"
-                onClick={() => void toggleFollow()}
-                onMouseEnter={() => setHoverFollow(true)}
-                onMouseLeave={() => setHoverFollow(false)}
-                className={
-                  following
-                    ? `min-h-[36px] rounded-full border px-4 py-1.5 text-[14px] font-semibold transition-colors ${
-                        hoverFollow
-                          ? 'border-[var(--color-danger)] text-[var(--color-danger-ink)]'
-                          : 'border-[var(--color-hairline-strong)] text-[var(--color-ink)]'
-                      }`
-                    : 'min-h-[36px] rounded-full bg-[var(--color-brand-solid)] px-4 py-1.5 text-[14px] font-semibold text-white transition-colors hover:bg-[var(--color-brand-solid-hover)]'
-                }
-              >
-                {following ? (hoverFollow ? 'Unfollow' : 'Following') : 'Follow'}
-              </button>
-            )}
-          </div>
-        </div>
-
-        <div className="mt-1">
-          <div className="flex items-center gap-1.5">
-            <h2 className="text-[20px] font-bold leading-6 text-[var(--color-ink)]">{user.displayName}</h2>
-            {user.verifiedType !== 'none' ? <VerifiedBadge type={user.verifiedType} size={18} /> : null}
-          </div>
-          <p className="text-[15px] leading-5 text-[var(--color-ink-secondary)]">@{user.handle}</p>
-          {user.bio ? (
-            <p className="mt-2 whitespace-pre-line text-[15px] leading-5 text-[var(--color-ink)]">{user.bio}</p>
-          ) : null}
-          <div className="mt-2 flex flex-wrap items-center gap-x-4 gap-y-1 text-[13px] leading-4 text-[var(--color-ink-secondary)]">
-            {meta.map((entry) => (
-              <span key={entry.key} className="flex items-center gap-1">
-                <span className="text-[var(--color-ink-secondary)]">{entry.icon}</span>
-                {entry.href ? (
-                  <a
-                    href={entry.href}
-                    target="_blank"
-                    rel="noopener noreferrer"
-                    className="text-[var(--color-brand-ink)] hover:underline"
-                  >
-                    {entry.label}
-                  </a>
-                ) : (
-                  entry.label
-                )}
-              </span>
-            ))}
-          </div>
-          <div className="mt-2 flex items-center gap-5 pb-3 text-[14px] leading-5">
-            <span className="tabular-nums text-[var(--color-ink-secondary)]">
-              <strong className="font-bold text-[var(--color-ink)]">{formatCompact(user.followingCount)}</strong>{' '}
-              Following
-            </span>
-            <span className="tabular-nums text-[var(--color-ink-secondary)]">
-              <strong className="font-bold text-[var(--color-ink)]">{formatCompact(user.followersCount)}</strong>{' '}
-              {user.followersCount === 1 ? 'Follower' : 'Followers'}
-            </span>
-          </div>
-        </div>
-      </div>
-
-      <div
-        role="tablist"
-        aria-label="Profile sections"
-        className="sticky z-10 flex border-b border-[var(--color-hairline)] bg-white"
-        style={{ top: 53 }}
-      >
-        {TABS.map((entry) => {
-          const active = entry.id === tab;
-          return (
-            <button
-              key={entry.id}
-              type="button"
-              role="tab"
-              aria-selected={active}
-              onClick={() => setTab(entry.id)}
-              onMouseEnter={() => {
-                if (!active) prefetchProfile(handle, entry.id);
-              }}
-              onPointerDown={() => {
-                if (!active) prefetchProfile(handle, entry.id);
-              }}
-              className="relative flex h-[48px] flex-1 items-center justify-center transition-colors hover:bg-[var(--color-wash)]"
+        <div className="px-5">
+          <div className="flex items-end justify-between">
+            <div
+              className="rounded-[22px] ring-4 ring-canvas"
+              style={{ marginTop: -44, width: 88, height: 88 }}
             >
-              <span
+              <Avatar
+                seed={user.avatarSeed}
+                color={user.avatarColor}
+                avatarUrl={user.avatarUrl}
+                displayName={user.displayName}
+                size={88}
+              />
+            </div>
+            <div className="flex items-center gap-2 py-2.5">
+              {isMe ? (
+                <button
+                  type="button"
+                  onClick={() => setEditOpen(true)}
+                  className="h-9 rounded-[9px] border border-hairline bg-desk px-4 text-[13.5px] font-semibold text-ink transition-colors hover:border-hairline-strong hover:bg-sunken"
+                >
+                  Edit profile
+                </button>
+              ) : (
+                <button
+                  type="button"
+                  onClick={() => void toggleFollow()}
+                  onMouseEnter={() => setHoverFollow(true)}
+                  onMouseLeave={() => setHoverFollow(false)}
+                  className={
+                    following
+                      ? `h-9 rounded-[9px] border px-4 text-[13.5px] font-semibold transition-colors ${
+                          hoverFollow
+                            ? 'border-danger bg-danger-tint text-danger-ink'
+                            : 'border-brand-ring bg-brand-tint text-brand-ink'
+                        }`
+                      : 'h-9 rounded-[9px] bg-brand-solid px-4 text-[13.5px] font-semibold text-white transition-colors hover:bg-brand-solid-hover'
+                  }
+                >
+                  {following ? (hoverFollow ? 'Unfollow' : 'Following') : 'Follow'}
+                </button>
+              )}
+            </div>
+          </div>
+
+          <div className="mt-1 pb-4">
+            <div className="flex items-center gap-1.5">
+              <h2 className="font-display text-[20px] font-bold leading-6 text-ink">{user.displayName}</h2>
+              {user.verifiedType !== 'none' ? <VerifiedBadge type={user.verifiedType} size={17} /> : null}
+            </div>
+            <p className="font-mono text-[12.5px] leading-5 text-ink-tertiary">@{user.handle}</p>
+            {user.bio ? (
+              <p className="mt-2 whitespace-pre-line text-[15px] leading-5 text-ink">{user.bio}</p>
+            ) : null}
+            <div className="mt-2.5 flex flex-wrap items-center gap-x-4 gap-y-1 text-[13px] leading-4 text-ink-secondary">
+              {meta.map((entry) => (
+                <span key={entry.key} className="flex items-center gap-1">
+                  <span className="text-ink-tertiary">{entry.icon}</span>
+                  {entry.href ? (
+                    <a
+                      href={entry.href}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="text-brand-ink hover:underline"
+                    >
+                      {entry.label}
+                    </a>
+                  ) : (
+                    entry.label
+                  )}
+                </span>
+              ))}
+            </div>
+            <div className="mt-3 flex items-center gap-5 text-[14px] leading-5">
+              <span className="tabular-nums text-ink-secondary">
+                <strong className="font-bold text-ink">{formatCompact(user.followingCount)}</strong>{' '}
+                Following
+              </span>
+              <span className="tabular-nums text-ink-secondary">
+                <strong className="font-bold text-ink">{formatCompact(user.followersCount)}</strong>{' '}
+                {user.followersCount === 1 ? 'Follower' : 'Followers'}
+              </span>
+            </div>
+          </div>
+        </div>
+
+        <div
+          role="tablist"
+          aria-label="Profile sections"
+          className="flex gap-1 border-t border-hairline-soft bg-soft px-4 py-2"
+        >
+          {TABS.map((entry) => {
+            const active = entry.id === tab;
+            return (
+              <button
+                key={entry.id}
+                type="button"
+                role="tab"
+                aria-selected={active}
+                onClick={() => setTab(entry.id)}
+                onMouseEnter={() => {
+                  if (!active) prefetchProfile(handle, entry.id);
+                }}
+                onPointerDown={() => {
+                  if (!active) prefetchProfile(handle, entry.id);
+                }}
                 className={
                   active
-                    ? 'text-[15px] font-bold text-[var(--color-ink)]'
-                    : 'text-[15px] text-[var(--color-ink-secondary)]'
+                    ? 'rounded-[8px] bg-canvas px-3.5 py-1.5 text-[13.5px] font-bold text-ink shadow-[0_1px_2px_rgb(20_23_24/0.05),0_0_0_1px_rgb(20_23_24/0.04)]'
+                    : 'rounded-[8px] px-3.5 py-1.5 text-[13.5px] font-medium text-ink-secondary transition-colors hover:text-ink'
                 }
               >
                 {entry.label}
-              </span>
-              {active ? (
-                <span className="absolute bottom-0 left-1/2 h-1 w-14 -translate-x-1/2 rounded-full bg-[var(--color-brand)]" />
-              ) : null}
-            </button>
-          );
-        })}
+              </button>
+            );
+          })}
+        </div>
       </div>
 
       {loading ? (
-        <p className="px-4 py-8 text-center text-[14px] text-[var(--color-ink-secondary)]">Loading posts…</p>
+        <p className="field-card px-4 py-8 text-center text-[14px] text-ink-secondary">Loading posts…</p>
       ) : merged.length ? (
-        <div>
+        <div className="flex flex-col gap-3.5">
           {merged.map((post) => (
             <div key={post.id} data-feed-item="">
               <PostRow post={post} actions={actions} variant={tab === 'replies' ? 'reply' : 'feed'} />
             </div>
           ))}
           {nextCursor ? (
-            <div className="px-4 py-6 text-center">
+            <div className="py-2 text-center">
               <button
                 type="button"
                 onClick={() => void loadMore()}
                 disabled={loadingMore}
-                className="min-h-[40px] rounded-full border border-[var(--color-hairline-strong)] px-4 py-2 text-[14px] font-semibold text-[var(--color-ink)] transition-colors hover:bg-[var(--color-wash)] disabled:text-[var(--color-disabled-ink)]"
+                className="rounded-[10px] border border-hairline bg-canvas px-5 py-2 text-[13.5px] font-semibold text-ink transition-colors hover:border-hairline-strong hover:bg-wash disabled:text-disabled-ink"
               >
                 {loadingMore ? 'Loading…' : 'Load more'}
               </button>
@@ -472,8 +460,8 @@ export function ProfileView({
           ) : null}
         </div>
       ) : (
-        <div className="px-6 py-14 text-center">
-          <p className="text-[15px] font-semibold text-[var(--color-ink)]">
+        <div className="field-card px-6 py-14 text-center">
+          <p className="font-display text-[15.5px] font-bold text-ink">
             {tab === 'likes'
               ? isMe
                 ? 'Posts you like show up here'
@@ -488,7 +476,7 @@ export function ProfileView({
             <button
               type="button"
               onClick={() => onNavigate('/')}
-              className="mt-3 rounded-full bg-[var(--color-brand-solid)] px-4 py-2 text-[14px] font-semibold text-white hover:bg-[var(--color-brand-solid-hover)]"
+              className="mt-4 rounded-[9px] bg-brand-solid px-4 py-2 text-[14px] font-semibold text-white hover:bg-brand-solid-hover"
             >
               Write your first post
             </button>

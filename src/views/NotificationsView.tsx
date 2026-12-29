@@ -155,22 +155,16 @@ export function NotificationsView({
   );
 
   return (
-    <div className="pb-24 md:pb-6">
-      <header
-        className="sticky top-0 z-10 flex h-[53px] items-center gap-3 border-b border-[var(--color-hairline)] px-4"
-        style={{ background: 'rgba(255, 255, 255, 0.88)', backdropFilter: 'blur(12px)' }}
-      >
-        <h1
-          className="min-w-0 flex-1 truncate text-[20px] font-bold text-[var(--color-ink)]"
-          style={{ fontFamily: 'var(--font-display)' }}
-        >
+    <div className="field-card overflow-hidden">
+      <header className="flex items-center justify-between gap-3 border-b border-hairline-soft px-5 py-3.5">
+        <h1 className="min-w-0 truncate font-display text-[19px] font-bold text-ink">
           Notifications
         </h1>
         <button
           type="button"
           onClick={() => void markAllRead()}
           disabled={unread === 0}
-          className="min-h-[36px] shrink-0 rounded-full px-3 py-1.5 text-[13px] font-semibold text-[var(--color-brand-ink)] transition-colors hover:bg-[var(--color-brand-tint)] disabled:text-[var(--color-disabled-ink)] disabled:hover:bg-transparent"
+          className="h-8 shrink-0 rounded-[8px] px-3 text-[13px] font-semibold text-brand-ink transition-colors hover:bg-brand-tint disabled:text-disabled-ink disabled:hover:bg-transparent"
         >
           Mark all read
         </button>
@@ -179,7 +173,7 @@ export function NotificationsView({
       <div
         role="tablist"
         aria-label="Notification filters"
-        className="flex border-b border-[var(--color-hairline)]"
+        className="flex gap-1 border-b border-hairline-soft bg-soft px-4 py-2"
       >
         {FILTERS.map((entry) => {
           const active = filter === entry.id;
@@ -190,52 +184,45 @@ export function NotificationsView({
               role="tab"
               aria-selected={active}
               onClick={() => setFilter(entry.id)}
-              className="relative flex h-[48px] flex-1 items-center justify-center transition-colors hover:bg-[var(--color-wash)]"
+              className={
+                active
+                  ? 'rounded-[8px] bg-canvas px-3.5 py-1.5 text-[13.5px] font-bold text-ink shadow-[0_1px_2px_rgb(20_23_24/0.05),0_0_0_1px_rgb(20_23_24/0.04)]'
+                  : 'rounded-[8px] px-3.5 py-1.5 text-[13.5px] font-medium text-ink-secondary transition-colors hover:text-ink'
+              }
             >
-              <span
-                className={
-                  active
-                    ? 'text-[15px] font-bold text-[var(--color-ink)]'
-                    : 'text-[15px] text-[var(--color-ink-secondary)]'
-                }
-              >
-                {entry.label}
-              </span>
-              {active ? (
-                <span className="absolute bottom-0 left-1/2 h-1 w-14 -translate-x-1/2 rounded-full bg-[var(--color-brand)]" />
-              ) : null}
+              {entry.label}
             </button>
           );
         })}
       </div>
 
       {loading ? (
-        <div className="space-y-2 px-4 py-6" aria-hidden="true">
-          <div className="h-3 w-24 rounded bg-[var(--color-sunken)]" />
-          <div className="h-4 w-3/4 rounded bg-[var(--color-soft)]" />
-          <div className="h-4 w-1/2 rounded bg-[var(--color-soft)]" />
+        <div className="space-y-2.5 px-5 py-6" aria-hidden="true">
+          <div className="skeleton h-3.5 w-24" />
+          <div className="skeleton h-4 w-3/4" />
+          <div className="skeleton h-4 w-1/2" />
         </div>
       ) : error ? (
-        <p className="px-4 py-10 text-center text-[15px] text-[var(--color-ink-secondary)]">{error}</p>
+        <p className="px-5 py-10 text-center text-[15px] text-ink-secondary">{error}</p>
       ) : !visible.length ? (
         <div className="px-6 py-16 text-center">
-          <span className="mx-auto flex h-16 w-16 items-center justify-center rounded-full bg-[var(--color-soft)] text-[var(--color-ink-secondary)]">
-            <BellIcon size={28} />
+          <span className="mx-auto flex size-14 items-center justify-center rounded-[14px] bg-desk text-ink-secondary">
+            <BellIcon size={26} />
           </span>
-          <p className="mt-4 text-[15px] font-semibold text-[var(--color-ink)]">Nothing to see here yet</p>
-          <p className="mx-auto mt-1 max-w-[320px] text-[14px] leading-5 text-[var(--color-ink-secondary)]">
+          <p className="mt-4 font-display text-[16px] font-bold text-ink">Nothing to see here yet</p>
+          <p className="mx-auto mt-1 max-w-[320px] text-[14px] leading-5 text-ink-secondary">
             When people like, reply or follow, it shows up here.
           </p>
           <button
             type="button"
             onClick={() => onNavigate('/explore')}
-            className="mt-4 rounded-full bg-[var(--color-brand-solid)] px-4 py-2 text-[14px] font-semibold text-white transition-colors hover:bg-[var(--color-brand-solid-hover)]"
+            className="mt-5 rounded-[9px] bg-brand-solid px-4 py-2 text-[14px] font-semibold text-white transition-colors hover:bg-brand-solid-hover"
           >
             Find people to follow
           </button>
         </div>
       ) : (
-        <ul>
+        <ul className="divide-y divide-hairline-soft">
           {visible.map((item) => {
             const style = TYPE_STYLES[item.type];
             const actor = item.actor;
@@ -244,18 +231,18 @@ export function NotificationsView({
                 <button
                   type="button"
                   onClick={() => openNotification(item)}
-                  className="flex w-full items-start gap-3 border-b border-[var(--color-hairline)] px-4 py-3 text-left transition-colors hover:bg-[var(--color-wash)]"
+                  className="flex w-full items-start gap-3 px-5 py-3.5 text-left transition-colors hover:bg-wash"
                   style={item.read ? undefined : { background: 'var(--color-brand-tint)' }}
                 >
                   <span
-                    className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full"
+                    className="flex size-8 shrink-0 items-center justify-center rounded-[9px]"
                     style={{
                       background:
                         !item.read && style.background === 'var(--color-brand-tint)'
                           ? '#ffffff'
                           : style.background,
                       color: style.color,
-                      boxShadow: !item.read ? '0 0 0 1px rgba(15, 112, 245, 0.14)' : undefined,
+                      boxShadow: !item.read ? '0 0 0 1px rgba(14, 107, 88, 0.16)' : undefined,
                     }}
                     aria-hidden="true"
                   >
@@ -271,28 +258,28 @@ export function NotificationsView({
                           displayName={actor.displayName}
                           size={24}
                         />
-                        <span className="min-w-0 text-[15px] leading-5 text-[var(--color-ink)]">
-                          <strong className="font-bold">{actor.displayName}</strong>
+                        <span className="min-w-0 text-[15px] leading-5 text-ink">
+                          <strong className="font-display font-bold">{actor.displayName}</strong>
                           {` ${style.verb}`}
                         </span>
                       </span>
                     ) : (
-                      <span className="text-[15px] leading-5 text-[var(--color-ink)]">
+                      <span className="text-[15px] leading-5 text-ink">
                         {style.verb.charAt(0).toUpperCase() + style.verb.slice(1)}
                       </span>
                     )}
                     {item.postPreview ? (
-                      <span className="mt-0.5 line-clamp-2 text-[15px] leading-5 text-[var(--color-ink-secondary)]">
+                      <span className="mt-1 line-clamp-2 block text-[14.5px] leading-5 text-ink-secondary">
                         {item.postPreview}
                       </span>
                     ) : null}
                   </span>
                   <span className="flex shrink-0 flex-col items-end gap-1.5">
-                    <span className="text-[13px] leading-4 tabular-nums text-[var(--color-ink-secondary)]">
+                    <span className="font-mono text-[11.5px] leading-4 tabular-nums text-ink-tertiary">
                       {formatRelativeTime(item.createdAt)}
                     </span>
                     {item.read ? null : (
-                      <span className="h-2 w-2 rounded-full bg-[var(--color-brand)]" aria-label="Unread" />
+                      <span className="h-2 w-2 rounded-full bg-brand" aria-label="Unread" />
                     )}
                   </span>
                 </button>

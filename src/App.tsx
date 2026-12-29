@@ -32,7 +32,7 @@ import {
   warmIdleRoutes,
 } from './lib/cache';
 import { Composer } from './components/Composer';
-import { LeftNav } from './components/LeftNav';
+import { LeftDeskSlip, TopMasthead } from './components/LeftNav';
 import { Modal } from './components/Modal';
 import { RightRail } from './components/RightRail';
 import { ToastStack } from './components/Toast';
@@ -168,6 +168,8 @@ export default function App() {
   const [shortcutsOpen, setShortcutsOpen] = useState(false);
   const [liveNotifications, setLiveNotifications] = useState<Notification[]>([]);
   const [pendingCount, setPendingCount] = useState(0);
+  const [focusedPostId, setFocusedPostId] = useState<Id | null>(null);
+  const [revealTick, setRevealTick] = useState(0);
 
   const pendingRef = useRef<Post[]>([]);
   const noticeRef = useRef<Notification[]>([]);
@@ -605,24 +607,33 @@ export default function App() {
   const focusAdjacentPost = useCallback((direction: 1 | -1) => {
     const nodes = Array.from(document.querySelectorAll<HTMLElement>('[data-post-id]'));
     if (!nodes.length) return;
-    const headerOffset = 64;
+    const headerOffset = 78;
+    let target: HTMLElement | undefined;
     if (direction === 1) {
-      const next = nodes.find((node) => node.getBoundingClientRect().top > headerOffset);
-      next?.scrollIntoView({ block: 'start', behavior: 'smooth' });
-      return;
+      target = nodes.find((node) => node.getBoundingClientRect().top > headerOffset);
+    } else {
+      const above = nodes.filter((node) => node.getBoundingClientRect().top < headerOffset - 8);
+      target = above[above.length - 1];
     }
-    const above = nodes.filter((node) => node.getBoundingClientRect().top < headerOffset - 8);
-    above[above.length - 1]?.scrollIntoView({ block: 'start', behavior: 'smooth' });
+    if (target) {
+      const id = Number(target.getAttribute('data-post-id'));
+      if (Number.isFinite(id)) setFocusedPostId(id);
+      target.scrollIntoView({ block: 'start', behavior: 'smooth' });
+    }
   }, []);
 
   const focusedPost = useCallback((): Post | null => {
+    if (focusedPostId !== null) {
+      const hit = postCache.current.get(focusedPostId);
+      if (hit) return hit;
+    }
     const nodes = Array.from(document.querySelectorAll<HTMLElement>('[data-post-id]'));
     if (!nodes.length) return null;
-    const node = nodes.find((entry) => entry.getBoundingClientRect().bottom > 88) ?? nodes[0];
+    const node = nodes.find((entry) => entry.getBoundingClientRect().bottom > 96) ?? nodes[0];
     const id = Number(node.getAttribute('data-post-id'));
     if (!Number.isFinite(id)) return null;
     return postCache.current.get(id) ?? null;
-  }, []);
+  }, [focusedPostId]);
 
   const shortcuts = {
     onNext: () => focusAdjacentPost(1),
@@ -681,16 +692,16 @@ export default function App() {
   // ---------- render ----------
   if (bootError) {
     return (
-      <div className="flex min-h-dvh items-center justify-center bg-white px-6">
-        <div className="max-w-[380px] text-center">
-          <p className="font-display text-[20px] font-bold text-[var(--color-ink)]">
+      <div className="flex min-h-dvh items-center justify-center bg-desk px-6">
+        <div className="field-card max-w-[380px] p-7 text-center">
+          <p className="font-display text-[20px] font-bold text-ink">
             Wren is not responding
           </p>
-          <p className="mt-1 text-[14px] leading-5 text-[var(--color-ink-secondary)]">{bootError}</p>
+          <p className="mt-1.5 text-[14px] leading-5 text-ink-secondary">{bootError}</p>
           <button
             type="button"
             onClick={() => void boot()}
-            className="mt-4 rounded-full bg-[var(--color-brand-solid)] px-4 py-2 text-[14px] font-semibold text-white hover:bg-[var(--color-brand-solid-hover)]"
+            className="mt-5 rounded-[10px] bg-brand-solid px-5 py-2 text-[14px] font-semibold text-white hover:bg-brand-solid-hover"
           >
             Try again
           </button>
@@ -703,7 +714,7 @@ export default function App() {
     if (authSession && !authSession.user) {
       const nextPath = `${window.location.pathname}${window.location.search.replace(/([?&])auth_error=[^&]*&?/, '$1').replace(/[?&]$/, '')}` || '/home';
       return (
-        <Suspense fallback={<div className="min-h-dvh bg-white" />}>
+        <Suspense fallback={<div className="min-h-dvh bg-desk" />}>
           <SignInView
             googleEnabled={authSession.googleEnabled}
             authError={authError}
@@ -713,9 +724,9 @@ export default function App() {
       );
     }
     return (
-      <div className="flex min-h-dvh items-center justify-center bg-white">
-        <div className="flex items-center gap-3 text-[14px] text-[var(--color-ink-secondary)]">
-          <span className="h-2 w-2 animate-pulse rounded-full bg-[var(--color-brand)]" aria-hidden="true" />
+      <div className="flex min-h-dvh items-center justify-center bg-desk">
+        <div className="flex items-center gap-3 text-[14px] text-ink-secondary">
+          <span className="h-2 w-2 animate-pulse rounded-full bg-brand" aria-hidden="true" />
           Loading Wren…
         </div>
       </div>
@@ -724,7 +735,7 @@ export default function App() {
 
   if (currentUser.needsOnboarding) {
     return (
-      <Suspense fallback={<div className="min-h-dvh bg-white" />}>
+      <Suspense fallback={<div className="min-h-dvh bg-desk" />}>
         <OnboardingView
           user={currentUser}
           onComplete={handleOnboardingComplete}
@@ -742,6 +753,8 @@ export default function App() {
           currentUser={currentUser}
           initialFeed={initialFeed}
           pendingCount={pendingCount}
+          revealTick={revealTick}
+          focusedPostId={focusedPostId}
           takePending={takePending}
           overrides={overrides}
           actions={actions}
@@ -838,18 +851,18 @@ export default function App() {
       break;
     default:
       content = (
-        <div className="px-6 py-16 text-center">
-          <h1 className="font-display text-[20px] font-bold text-[var(--color-ink)]">
+        <div className="field-card px-6 py-16 text-center">
+          <h1 className="font-display text-[20px] font-bold text-ink">
             This page does not exist
           </h1>
-          <p className="mt-1 text-[14px] text-[var(--color-ink-secondary)]">{route.path}</p>
+          <p className="mt-1 font-mono text-[13px] text-ink-secondary">{route.path}</p>
           <a
             href="/home"
             onClick={(event) => {
               event.preventDefault();
               navigate('/home');
             }}
-            className="mt-4 inline-flex min-h-[40px] items-center justify-center rounded-full bg-[var(--color-brand-solid)] px-5 py-2 text-[14px] font-semibold text-white hover:bg-[var(--color-brand-solid-hover)]"
+            className="mt-5 inline-flex min-h-[38px] items-center justify-center rounded-[10px] bg-brand-solid px-5 py-2 text-[14px] font-semibold text-white hover:bg-brand-solid-hover"
           >
             Back to Home
           </a>
@@ -864,27 +877,49 @@ export default function App() {
     ...(composer.quote ? { quotePost: composer.quote } : {}),
   };
 
+  const activeTopic = route.name === 'explore' ? route.topic : null;
+
   return (
-    <div className="min-h-dvh bg-white">
-      <div className="mx-auto flex w-full max-w-[1297px] justify-center sm:px-4">
-        <LeftNav
-          currentUser={currentUser}
-          authSession={authSession}
+    <div className="min-h-dvh bg-desk">
+      <TopMasthead
+        currentUser={currentUser}
+        authSession={authSession}
+        activePath={window.location.pathname}
+        unreadCount={unreadCount}
+        initialSearchQuery={route.name === 'search' ? route.query : ''}
+        onNavigate={navigate}
+        onSearch={(query) => navigate(`/search?q=${encodeURIComponent(query)}`)}
+        onOpenCompose={() => openComposer()}
+        onOpenShortcuts={() => setShortcutsOpen(true)}
+        onSignOut={() => void signOut()}
+      />
+
+      <div className="mx-auto flex w-full max-w-[1280px] items-start justify-center gap-7 px-3 pt-4 pb-20 sm:px-5 md:pt-6 lg:gap-8 lg:px-9 md:pb-10">
+        <LeftDeskSlip
           activePath={window.location.pathname}
-          unreadCount={unreadCount}
-          onNavigate={navigate}
-          onOpenCompose={() => openComposer()}
+          activeTopic={activeTopic}
+          trends={trends}
+          pendingCount={pendingCount}
+          onRevealPending={() => {
+            if (route.name !== 'home') {
+              navigate('/home');
+            }
+            setRevealTick((tick) => tick + 1);
+          }}
+          onSelectTopic={(topic) => {
+            if (topic === null) navigate('/home');
+            else navigate(`/explore?topic=${encodeURIComponent(topic)}`);
+          }}
           onOpenShortcuts={() => setShortcutsOpen(true)}
-          onSignOut={() => void signOut()}
         />
 
-        <main className="min-h-dvh w-full min-w-0 max-w-[600px] bg-white pb-16 md:border-x md:border-[var(--color-hairline)] md:pb-0">
+        <main className="w-full min-w-0 max-w-[680px] flex-1">
           <Suspense
             fallback={
-              <div className="space-y-3 px-4 py-6" aria-hidden="true">
-                <div className="h-4 w-32 rounded bg-[var(--color-sunken)]" />
-                <div className="h-3 w-full rounded bg-[var(--color-soft)]" />
-                <div className="h-3 w-4/5 rounded bg-[var(--color-soft)]" />
+              <div className="field-card space-y-3 p-5" aria-hidden="true">
+                <div className="h-4 w-32 rounded bg-sunken" />
+                <div className="h-3 w-full rounded bg-desk" />
+                <div className="h-3 w-4/5 rounded bg-desk" />
               </div>
             }
           >
@@ -895,10 +930,7 @@ export default function App() {
         <RightRail
           trends={trends}
           whoToFollow={whoToFollow}
-          initialSearchQuery={route.name === 'search' ? route.query : ''}
-          hideSearch={route.name === 'search' || route.name === 'explore'}
           hideTrends={route.name === 'explore'}
-          onSearch={(query) => navigate(`/search?q=${encodeURIComponent(query)}`)}
           onNavigateTopic={(topic) => navigate(`/explore?topic=${encodeURIComponent(topic)}`)}
           onNavigateProfile={(handle) => navigate(`/u/${handle}`)}
           onToggleFollow={(user) => void follow(user.handle)}

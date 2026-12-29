@@ -4,7 +4,6 @@ import type {
   CreatePostRequest,
   FeedResponse,
   FeedTab,
-  FeedTiming,
   Id,
   Poll,
   Post,
@@ -55,6 +54,8 @@ export interface HomeViewProps {
   currentUser: User;
   initialFeed?: FeedResponse | null;
   pendingCount: number;
+  revealTick?: number;
+  focusedPostId?: Id | null;
   takePending: () => Post[];
   overrides: Map<Id, PostOverride>;
   actions: PostActions;
@@ -107,6 +108,7 @@ function mergeById(existing: Post[], incoming: Post[]): Post[] {
 interface PostRowProps {
   post: Post;
   actions: PostActions;
+  isFocused?: boolean;
   variant?: 'feed' | 'detail' | 'reply' | 'bookmark' | 'compact';
   onHide?: (post: Post) => void;
 }
@@ -114,6 +116,7 @@ interface PostRowProps {
 export const PostRow = memo(function PostRow({
   post,
   actions,
+  isFocused = false,
   variant = 'feed',
   onHide,
 }: PostRowProps) {
@@ -137,6 +140,7 @@ export const PostRow = memo(function PostRow({
   return (
     <PostCard
       post={post}
+      isFocused={isFocused}
       compact={variant === 'reply' || variant === 'compact'}
       hideThreadLink={variant === 'detail'}
       onOpenThread={handleOpenThread}
@@ -158,28 +162,28 @@ export const PostRow = memo(function PostRow({
 
 function SkeletonRow() {
   return (
-    <div className="flex gap-3 border-b border-[var(--color-hairline)] px-4 py-3" aria-hidden="true">
-      <div className="h-10 w-10 shrink-0 rounded-full bg-[var(--color-sunken)]" />
-      <div className="min-w-0 flex-1 space-y-2 pt-1">
-        <div className="h-3 w-40 rounded bg-[var(--color-sunken)]" />
-        <div className="h-3 w-full rounded bg-[var(--color-soft)]" />
-        <div className="h-3 w-4/5 rounded bg-[var(--color-soft)]" />
+    <div className="field-card space-y-3 p-5" aria-hidden="true">
+      <div className="flex items-center gap-2.5 border-b border-hairline-soft pb-3">
+        <div className="skeleton h-8 w-8 rounded-[9px]" />
+        <div className="skeleton h-3.5 w-36" />
       </div>
+      <div className="skeleton h-3.5 w-full" />
+      <div className="skeleton h-3.5 w-4/5" />
     </div>
   );
 }
 
 function HiddenPostRow({ label, onUndo }: { label: string; onUndo: () => void }) {
   return (
-    <div className="flex items-center gap-3 border-b border-[var(--color-hairline)] bg-[var(--color-wash)] px-4 py-3">
-      <SparklesIcon size={16} className="shrink-0 text-[var(--color-ink-tertiary)]" />
-      <p className="min-w-0 flex-1 text-[13px] leading-4 text-[var(--color-ink-secondary)]">
+    <div className="field-card flex items-center gap-3 bg-soft px-4 py-3">
+      <SparklesIcon size={16} className="shrink-0 text-ink-tertiary" />
+      <p className="min-w-0 flex-1 text-[13.5px] leading-5 text-ink-secondary">
         Post hidden. You will see less from {label}.
       </p>
       <button
         type="button"
         onClick={onUndo}
-        className="shrink-0 rounded-full border border-[var(--color-hairline-strong)] px-3 py-1 text-[13px] font-semibold text-[var(--color-brand-ink)] transition-colors hover:bg-[var(--color-brand-tint)]"
+        className="shrink-0 rounded-[8px] border border-hairline-strong bg-canvas px-3 py-1 text-[13px] font-semibold text-brand-ink transition-colors hover:bg-brand-tint"
       >
         Undo
       </button>
@@ -191,6 +195,8 @@ export function HomeView({
   currentUser,
   initialFeed,
   pendingCount,
+  revealTick = 0,
+  focusedPostId = null,
   takePending,
   overrides,
   actions,
@@ -248,7 +254,6 @@ export function HomeView({
     void load();
   }, [load]);
 
-  // Restore this tab's scroll position synchronously before paint (zero 1-frame flash).
   useLayoutEffect(() => {
     if (restoredRef.current || loading || !items.length) return;
     restoredRef.current = true;
@@ -293,7 +298,6 @@ export function HomeView({
     return () => observer.disconnect();
   }, [cursor, loadMore]);
 
-  // While the reader is at the top, new posts can land without disturbing them.
   useEffect(() => {
     if (pendingCount <= 0) return;
     if (window.scrollY >= 80) return;
@@ -309,6 +313,10 @@ export function HomeView({
     const reduced = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
     window.scrollTo({ top: 0, behavior: reduced ? 'auto' : 'smooth' });
   }, [takePending]);
+
+  useEffect(() => {
+    if (revealTick > 0) flushPending();
+  }, [revealTick, flushPending]);
 
   const submitPost = useCallback(
     async (req: CreatePostRequest) => {
@@ -365,79 +373,74 @@ export function HomeView({
       }
       out.push({
         key: `post-${post.id}`,
-        node: <PostRow post={post} actions={actions} onHide={handleNotInterested} />,
+        node: (
+          <PostRow
+            post={post}
+            isFocused={focusedPostId === post.id}
+            actions={actions}
+            onHide={handleNotInterested}
+          />
+        ),
       });
     }
     return out;
-  }, [actions, handleNotInterested, hidden, merged, undoHide]);
+  }, [actions, focusedPostId, handleNotInterested, hidden, merged, undoHide]);
 
   return (
-    <div className="pb-20 md:pb-4">
-      <header
-        className="sticky top-0 z-10 flex h-[53px] items-center border-b border-[var(--color-hairline)] px-4"
-        style={{
-          background: 'rgba(255, 255, 255, 0.88)',
-          backdropFilter: 'blur(12px) saturate(180%)',
-          WebkitBackdropFilter: 'blur(12px) saturate(180%)',
-        }}
-      >
-        <h1
-          className="text-[20px] font-bold text-[var(--color-ink)]"
-          style={{ fontFamily: 'var(--font-display)' }}
-        >
-          Home
-        </h1>
-      </header>
+    <div className="flex flex-col gap-3.5">
+      <h1 className="sr-only">Home</h1>
 
       {tunedChip ? (
-        <div className="border-b border-[var(--color-hairline)] bg-[var(--color-brand-tint)] px-4 py-1.5 text-[12px] font-medium text-[var(--color-brand-ink)]">
+        <div className="rounded-[12px] border border-brand-ring bg-brand-tint px-4 py-2 text-[13px] font-medium text-brand-ink">
           {tunedChip}
         </div>
       ) : null}
 
-      <Composer
-        currentUser={currentUser}
-        onSubmit={submitPost}
-        placeholder="What is happening?"
-      />
+      <div className="field-card overflow-hidden">
+        <Composer
+          currentUser={currentUser}
+          onSubmit={submitPost}
+          placeholder="What are you building, reading, or noticing today?"
+        />
+      </div>
 
       {pendingCount > 0 ? <NewPostsPill count={pendingCount} onClick={flushPending} /> : null}
 
       {loading ? (
-        <div>
+        <div className="flex flex-col gap-3.5">
           <SkeletonRow />
           <SkeletonRow />
           <SkeletonRow />
         </div>
       ) : error ? (
-        <div className="px-4 py-10 text-center">
-          <p className="text-[15px] font-semibold text-[var(--color-ink)]">{error}</p>
+        <div className="field-card px-6 py-10 text-center">
+          <p className="font-display text-[16px] font-bold text-ink">{error}</p>
           <button
             type="button"
             onClick={() => void load()}
-            className="mt-3 rounded-full bg-[var(--color-brand-solid)] px-4 py-2 text-[14px] font-semibold text-white transition-colors hover:bg-[var(--color-brand-solid-hover)]"
+            className="mt-4 rounded-[9px] bg-brand-solid px-4 py-2 text-[14px] font-semibold text-white transition-colors hover:bg-brand-solid-hover"
           >
             Retry
           </button>
         </div>
       ) : !merged.length ? (
-        <div className="px-6 py-14 text-center">
-          <p className="text-[20px] font-bold text-[var(--color-ink)]" style={{ fontFamily: 'var(--font-display)' }}>
+        <div className="field-card px-6 py-14 text-center">
+          <p className="font-display text-[20px] font-bold text-ink">
             Your feed is quiet
           </p>
-          <p className="mx-auto mt-1 max-w-[380px] text-[14px] leading-5 text-[var(--color-ink-secondary)]">
+          <p className="mx-auto mt-1.5 max-w-[380px] text-[14.5px] leading-5 text-ink-secondary">
             Follow people you want to hear from and their posts will show up here.
           </p>
           <button
             type="button"
             onClick={() => onNavigate('/explore')}
-            className="mt-4 rounded-full bg-[var(--color-brand-solid)] px-4 py-2 text-[14px] font-semibold text-white transition-colors hover:bg-[var(--color-brand-solid-hover)]"
+            className="mt-5 rounded-[9px] bg-brand-solid px-5 py-2 text-[14px] font-semibold text-white transition-colors hover:bg-brand-solid-hover"
           >
             Go to Explore
           </button>
         </div>
       ) : (
-        <div>
+        <div className="flex flex-col gap-3.5">
           {rows.map((row) => (
             <div key={row.key} data-feed-item="">
               {row.node}
@@ -450,26 +453,26 @@ export function HomeView({
 
       {!loading && !error && merged.length > 0 ? (
         atEnd ? (
-          <div className="px-6 py-10 text-center">
-            <p className="text-[15px] font-semibold text-[var(--color-ink)]">You are all caught up</p>
-            <p className="mt-1 text-[14px] text-[var(--color-ink-secondary)]">
+          <div className="field-card px-6 py-8 text-center">
+            <p className="font-display text-[15.5px] font-bold text-ink">You are all caught up</p>
+            <p className="mt-1 text-[14px] text-ink-secondary">
               You have seen everything from the people you follow.
             </p>
             <button
               type="button"
               onClick={() => onNavigate('/explore')}
-              className="mt-3 rounded-full border border-[var(--color-hairline-strong)] px-4 py-2 text-[14px] font-semibold text-[var(--color-ink)] transition-colors hover:bg-[var(--color-wash)]"
+              className="mt-4 rounded-[9px] border border-hairline bg-desk px-4 py-2 text-[13.5px] font-semibold text-ink transition-colors hover:border-hairline-strong hover:bg-sunken"
             >
               Go to Explore
             </button>
           </div>
         ) : (
-          <div className="px-4 py-6 text-center">
+          <div className="py-2 text-center">
             <button
               type="button"
               onClick={() => void loadMore()}
               disabled={loadingMore}
-              className="rounded-full border border-[var(--color-hairline-strong)] px-4 py-2 text-[14px] font-semibold text-[var(--color-ink)] transition-colors hover:bg-[var(--color-wash)] disabled:text-[var(--color-disabled-ink)]"
+              className="rounded-[10px] border border-hairline bg-canvas px-5 py-2 text-[13.5px] font-semibold text-ink shadow-[0_1px_2px_rgb(20_23_24/0.03)] transition-colors hover:border-hairline-strong hover:bg-wash disabled:text-disabled-ink"
             >
               {loadingMore ? 'Loading…' : 'Load more'}
             </button>

@@ -43,19 +43,24 @@ export function SignInView({ googleEnabled, authError, nextPath = '/home' }: Sig
   const errorText = authError ? (ERROR_MESSAGES[authError] ?? `Sign-in failed (${authError}).`) : null;
 
   return (
-    <main className="flex min-h-dvh items-center justify-center bg-white px-6 py-12">
-      <div className="w-full max-w-[420px] rounded-2xl border border-[var(--color-hairline)] bg-white p-8 shadow-sm">
-        <div className="flex items-center gap-2.5 text-[var(--color-brand)]">
-          <WrenMark size={34} />
-          <span className="font-display text-[26px] font-bold tracking-[-0.03em] text-[var(--color-ink)]">
+    <main className="flex min-h-dvh items-center justify-center bg-desk px-6 py-12">
+      <div className="field-card w-full max-w-[420px] p-8">
+        <div className="flex items-center gap-2.5">
+          <span
+            className="grid size-9 place-items-center rounded-[10px] text-white"
+            style={{ background: 'linear-gradient(160deg, #117C66 0%, #0B5949 100%)' }}
+          >
+            <WrenMark size={20} />
+          </span>
+          <span className="font-display text-[24px] font-extrabold tracking-[-0.035em] text-ink">
             Wren
           </span>
         </div>
 
-        <h1 className="mt-6 font-display text-[28px] font-bold leading-[1.15] tracking-[-0.03em] text-[var(--color-ink)]">
+        <h1 className="mt-6 font-display text-[26px] font-bold leading-[1.18] tracking-[-0.03em] text-ink">
           Sign in to join the feed
         </h1>
-        <p className="mt-2 text-[15px] leading-6 text-[var(--color-ink-secondary)]">
+        <p className="mt-2 text-[15px] leading-6 text-ink-secondary">
           Post, reply, follow people, and get a real-time feed ranked around what you actually read.
         </p>
 
@@ -72,7 +77,7 @@ export function SignInView({ googleEnabled, authError, nextPath = '/home' }: Sig
           {googleEnabled ? (
             <a
               href={loginHref}
-              className="flex h-12 w-full items-center justify-center gap-3 rounded-full border border-[var(--color-hairline-strong)] bg-white px-5 text-[15px] font-semibold text-[var(--color-ink)] shadow-xs transition-colors hover:border-[#b7c4cc] hover:bg-[var(--color-wash)] active:scale-[0.99]"
+              className="flex h-12 w-full items-center justify-center gap-3 rounded-[11px] border border-hairline-strong bg-canvas px-5 text-[15px] font-semibold text-ink shadow-[0_1px_2px_rgb(20_23_24/0.04)] transition-colors hover:border-brand-ring hover:bg-wash active:scale-[0.99]"
             >
               <GoogleMark />
               <span>Continue with Google</span>

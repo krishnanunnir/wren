@@ -90,12 +90,12 @@ export function Modal({ open, title, onClose, maxWidth = 600, children }: ModalP
         aria-modal="true"
         aria-labelledby={titleId}
         style={{ maxWidth }}
-        className="w-full animate-pop-in overflow-hidden rounded-xl bg-canvas shadow-modal"
+        className="w-full animate-pop-in overflow-hidden rounded-[16px] border border-hairline bg-canvas shadow-modal"
       >
-        <header className="flex h-[53px] items-center gap-4 border-b border-hairline px-4">
+        <header className="flex h-[54px] items-center gap-4 border-b border-hairline-soft px-5">
           <h2
             id={titleId}
-            className="min-w-0 flex-1 truncate font-display text-xl font-bold tracking-[-0.014em] text-ink"
+            className="min-w-0 flex-1 truncate font-display text-[18px] font-bold tracking-[-0.02em] text-ink"
           >
             {title}
           </h2>
@@ -103,9 +103,9 @@ export function Modal({ open, title, onClose, maxWidth = 600, children }: ModalP
             type="button"
             onClick={onClose}
             aria-label="Close"
-            className="-mr-1 grid size-10 shrink-0 place-items-center rounded-full text-ink-secondary transition-colors hover:bg-wash hover:text-ink"
+            className="-mr-1 grid size-9 shrink-0 place-items-center rounded-[9px] text-ink-secondary transition-colors hover:bg-desk hover:text-ink"
           >
-            <CloseIcon size={20} />
+            <CloseIcon size={18} />
           </button>
         </header>
         <div data-modal-body="" className="max-h-[calc(100dvh-20vh-53px)] overflow-y-auto">
