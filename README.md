@@ -49,7 +49,7 @@ Serves both the built SPA and `/api` + `/api/stream` on `http://127.0.0.1:3001`.
 
 Wren supports Google OAuth 2.0 (Authorization Code + PKCE) with HttpOnly SQLite-backed cookie sessions and per-user ranking profiles, follows, bookmarks, and notifications.
 
-- **Local dev (zero setup):** When `GOOGLE_CLIENT_ID` / `GOOGLE_CLIENT_SECRET` are unset, Wren automatically falls back to the seeded local account.
+- **Local dev (zero setup):** When `GOOGLE_CLIENT_ID` / `GOOGLE_CLIENT_SECRET` are unset, Wren creates a single local account with no fake posts (pass `WREN_DEMO=1` to auto-seed demo personas & run the live simulator).
 - **Google Sign-In enabled:** Copy `.env.example` to `.env`, set `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET`, `SESSION_SECRET`, and `WREN_BASE_URL`, and register `<WREN_BASE_URL>/api/auth/google/callback` as an Authorized Redirect URI in Google Cloud Console (**Google Auth Platform → Clients → Web application**).
 
 ## Hosting on GCP
