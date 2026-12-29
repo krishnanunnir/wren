@@ -408,7 +408,8 @@ if (hasDist) {
   // logged-in visits (stale-while-revalidate shell, auto-invalidated on deploy/logout).
   app.get('/sw.js', (c) => {
     c.header('Content-Type', 'text/javascript; charset=utf-8');
-    c.header('Cache-Control', 'no-cache, must-revalidate');
+    c.header('Cache-Control', 'no-store, no-cache, max-age=0, must-revalidate');
+    c.header('CDN-Cache-Control', 'no-store');
     c.header('Service-Worker-Allowed', '/');
     return c.body(serviceWorkerJs);
   });
